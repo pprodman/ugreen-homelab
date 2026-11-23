@@ -295,7 +295,7 @@ final AS (
                       OR transaction_nature = 'CARD_SETTLEMENT')
                 THEN ROUND(amount * 0.50, 2)
 
-            ELSE 0.00
+            ELSE 0.00  
         END AS personal_amount,
 
         -- Porcentaje de atribución coherente con personal_amount

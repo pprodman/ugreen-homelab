@@ -1,0 +1,29 @@
+services:
+  metabase:
+    image: metabase/metabase:latest
+    container_name: metabase
+    restart: unless-stopped
+    environment:
+      # Conexión al backend de metadatos (reutilizando credenciales)
+      - MB_DB_TYPE=postgres
+      - MB_DB_HOST=postgres              # Nombre del servicio/contenedor de PostgreSQL en tu red Docker
+      - MB_DB_PORT=5432
+      - MB_DB_DBNAME=${MB_DB_DBNAME}
+      - MB_DB_USER=${MB_DB_USER}
+      - MB_DB_PASS=${MB_DB_PASS}
+      
+      # Ajuste de memoria JVM
+      - JAVA_TOOL_OPTIONS=-Xms512m -Xmx1024m
+      - JAVA_TIMEZONE=Europe/Madrid
+    ports:
+      - "3010:3000"
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    networks:
+      - bearslions_network
+
+networks:
+  bearslions_network:
+    external: true
