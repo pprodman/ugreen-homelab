@@ -36,18 +36,37 @@ aggregated_salaries AS (
         ROUND(SUM(personal_amount), 2) AS importe_total
     FROM devengo_laboral
     GROUP BY accrual_date
+),
+
+base_salaries AS (
+    SELECT
+        s.start_of_month AS fecha,
+        s.year_month AS periodo,
+        s.year,
+        s.month,
+        COALESCE(a.empresa, '-') AS empresa,
+        COALESCE(a.importe_nomina, 0.00) AS importe_nomina,
+        COALESCE(a.importe_prestacion, 0.00) AS importe_prestacion,
+        COALESCE(a.importe_total, 0.00) AS importe_total
+    FROM monthly_spine s
+    LEFT JOIN aggregated_salaries a
+        ON s.start_of_month = a.accrual_date
 )
 
 SELECT
-    s.start_of_month AS fecha,
-    s.year_month AS periodo,
-    s.year,
-    s.month,
-    COALESCE(a.empresa, '-') AS empresa,
-    COALESCE(a.importe_nomina, 0.00) AS importe_nomina,
-    COALESCE(a.importe_prestacion, 0.00) AS importe_prestacion,
-    COALESCE(a.importe_total, 0.00) AS importe_total
-FROM monthly_spine s
-LEFT JOIN aggregated_salaries a
-    ON s.start_of_month = a.accrual_date
-ORDER BY s.start_of_month DESC
+    fecha,
+    periodo,
+    year,
+    month,
+    empresa,
+    importe_nomina,
+    importe_prestacion,
+    importe_total,
+    ROUND(
+        AVG(importe_total) OVER (
+            ORDER BY fecha ASC
+            ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS media_movil_12m
+FROM base_salaries
+ORDER BY fecha DESC
