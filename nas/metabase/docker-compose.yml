@@ -14,6 +14,7 @@ services:
       
       # Ajuste de memoria JVM
       - JAVA_TOOL_OPTIONS=-Xms512m -Xmx1024m
+      - MB_SESSION_SECRET_KEY=${MB_SESSION_SECRET_KEY}
       - JAVA_TIMEZONE=Europe/Madrid
     ports:
       - "3010:3000"
