@@ -13,29 +13,46 @@ monthly_pnl AS (
         EXTRACT(MONTH FROM accrual_month)::INT AS month,
 
         -- ================================================================
-        -- 1. P&L PERSONAL (Gastos en positivo para visualización BI)
+        -- 1. P&L PERSONAL (Gastos en positivo; compensaciones netean gasto)
         -- ================================================================
+        -- Ingresos reales (excluye compensaciones de gastos)
         ROUND(SUM(CASE 
-            WHEN is_pnl = TRUE AND movement_type = 'INCOME' 
+            WHEN is_pnl = TRUE 
+                 AND movement_type = 'INCOME'
+                 AND category_id NOT IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
                 THEN personal_amount 
             ELSE 0.00 
         END), 2) AS personal_income,
 
-        -- Invertimos el signo fuera del SUM para que EXPENSE_REFUND reste gasto
+        -- Gasto neto personal (devoluciones y compensaciones restan gasto)
         ROUND(-1 * SUM(CASE 
-            WHEN is_pnl = TRUE AND movement_type IN ('EXPENSE', 'EXPENSE_REFUND') 
+            WHEN is_pnl = TRUE 
+                 AND (
+                     movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
+                     OR category_id IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+                 )
                 THEN personal_amount 
             ELSE 0.00 
         END), 2) AS personal_expense,
 
+        -- Gasto fijo neto (PAREJA_COMPENSA netea Gastos Compartidos)
         ROUND(-1 * SUM(CASE 
-            WHEN is_pnl = TRUE AND group_name IN ('Gastos Fijos', 'Gastos Compartidos') 
+            WHEN is_pnl = TRUE 
+                 AND (
+                     (movement_type IN ('EXPENSE', 'EXPENSE_REFUND') AND group_name IN ('Gastos Fijos', 'Gastos Compartidos'))
+                     OR category_id = 'PAREJA_COMPENSA'
+                 )
                 THEN personal_amount 
             ELSE 0.00 
         END), 2) AS personal_fixed_expenses,
 
+        -- Gasto variable neto (Bizum y Transferencias de reembolso netean ocio/variable)
         ROUND(-1 * SUM(CASE 
-            WHEN is_pnl = TRUE AND group_name IN ('Gastos Variables', 'Gastos Financieros') 
+            WHEN is_pnl = TRUE 
+                 AND (
+                     (movement_type IN ('EXPENSE', 'EXPENSE_REFUND') AND group_name IN ('Gastos Variables', 'Gastos Financieros'))
+                     OR category_id IN ('ING_BIZUM', 'ING_TRANSFERENCIAS')
+                 )
                 THEN personal_amount 
             ELSE 0.00 
         END), 2) AS personal_variable_expenses,
@@ -47,14 +64,24 @@ monthly_pnl AS (
             ELSE 0.00 
         END), 2) AS personal_net_savings,
 
-        -- Escala decimal (0.2540 -> 25,40% en Metabase)
+        -- Tasa de ahorro real (escala decimal: 0.2540 -> 25,40% en Metabase)
         CASE
-            WHEN SUM(CASE WHEN is_pnl = TRUE AND movement_type = 'INCOME' THEN personal_amount ELSE 0.00 END) > 0
+            WHEN SUM(CASE 
+                WHEN is_pnl = TRUE 
+                     AND movement_type = 'INCOME'
+                     AND category_id NOT IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+                    THEN personal_amount 
+                ELSE 0.00 
+            END) > 0
             THEN ROUND(
-                (
-                    SUM(CASE WHEN is_pnl = TRUE THEN personal_amount ELSE 0.00 END)
-                    / SUM(CASE WHEN is_pnl = TRUE AND movement_type = 'INCOME' THEN personal_amount ELSE 0.00 END)
-                ), 
+                SUM(CASE WHEN is_pnl = TRUE THEN personal_amount ELSE 0.00 END)
+                / SUM(CASE 
+                    WHEN is_pnl = TRUE 
+                         AND movement_type = 'INCOME'
+                         AND category_id NOT IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+                        THEN personal_amount 
+                    ELSE 0.00 
+                END),
                 4
             )
             ELSE 0.0000
@@ -73,15 +100,36 @@ monthly_pnl AS (
             WHEN category_id = 'FIX_HIPOTECA' 
                 THEN amount 
             ELSE 0.00 
-        END), 2) AS mortgage_household_amount
+        END), 2) AS mortgage_household_amount,
+
+        ROUND(-1 * SUM(CASE 
+            WHEN category_id = 'FIX_HIPOTECA' 
+                THEN personal_amount 
+            ELSE 0.00 
+        END), 2) AS mortgage_personal_amount
 
     FROM tx
     GROUP BY accrual_month
 ),
 
-with_mom_metrics AS (
+with_window_metrics AS (
     SELECT
         *,
+
+        -- Medias móviles 12M (listas para Metabase sin CTEs)
+        ROUND(
+            AVG(personal_expense) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_expense_ma_12m,
+
+        ROUND(
+            AVG(personal_income) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_income_ma_12m,
 
         -- Valores del mes anterior
         LAG(personal_income, 1) OVER (ORDER BY year_month ASC) AS prev_personal_income,
@@ -112,5 +160,5 @@ with_mom_metrics AS (
     FROM monthly_pnl
 )
 
-SELECT * FROM with_mom_metrics
+SELECT * FROM with_window_metrics
 ORDER BY year_month DESC
