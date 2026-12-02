@@ -6,10 +6,12 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from bq_sync import sync_marts_to_bigquery
+
 
 app = FastAPI(
     title="DWH Financial dbt Runner",
-    version="1.1.0"
+    version="1.2.0"
 )
 
 
@@ -21,21 +23,29 @@ execution_lock = threading.Lock()
 
 execution_state = {
     "status": "idle",
+    "task": None,
     "started_at": None,
     "finished_at": None,
     "command": None,
     "return_code": None,
     "output": None,
+    "sync_result": None,
 }
 
 
 # -------------------------------------------------------------------
-# Request model
+# Request models
 # -------------------------------------------------------------------
 
 class RunRequest(BaseModel):
     select: str = "staging"
     full_refresh: bool = False
+    sync_bigquery: bool = False
+    bq_tables: list[str] | None = None
+
+
+class SyncBigQueryRequest(BaseModel):
+    tables: list[str] | None = None
 
 
 # -------------------------------------------------------------------
@@ -95,7 +105,12 @@ def validate_select(select: str):
         )
 
 
-def run_dbt(select: str, full_refresh: bool):
+def run_dbt(
+    select: str,
+    full_refresh: bool,
+    sync_bigquery: bool = False,
+    bq_tables: list[str] | None = None,
+):
     global execution_state
 
     command = [
@@ -110,11 +125,13 @@ def run_dbt(select: str, full_refresh: bool):
 
     execution_state = {
         "status": "running",
+        "task": "dbt_run_and_sync" if sync_bigquery else "dbt_run",
         "started_at": utc_now(),
         "finished_at": None,
         "command": command,
         "return_code": None,
         "output": None,
+        "sync_result": None,
     }
 
     try:
@@ -134,11 +151,64 @@ def run_dbt(select: str, full_refresh: bool):
         if result.stderr:
             output += "\n" + result.stderr
 
+        if result.returncode != 0:
+            execution_state.update({
+                "status": "error",
+                "finished_at": utc_now(),
+                "return_code": result.returncode,
+                "output": output,
+            })
+            return
+
+        sync_result = None
+        if sync_bigquery:
+            execution_state["output"] = output
+            sync_result = sync_marts_to_bigquery(tables=bq_tables)
+
         execution_state.update({
-            "status": "success" if result.returncode == 0 else "error",
+            "status": "success",
             "finished_at": utc_now(),
             "return_code": result.returncode,
             "output": output,
+            "sync_result": sync_result,
+        })
+
+    except Exception as exc:
+        existing_output = execution_state.get("output") or ""
+        prefix = "\n[ERROR] " if existing_output else "[ERROR] "
+        execution_state.update({
+            "status": "error",
+            "finished_at": utc_now(),
+            "return_code": -1,
+            "output": f"{existing_output}{prefix}{exc}",
+        })
+
+    finally:
+        execution_lock.release()
+
+
+def run_bigquery_sync(tables: list[str] | None = None):
+    global execution_state
+
+    execution_state = {
+        "status": "running",
+        "task": "bigquery_sync",
+        "started_at": utc_now(),
+        "finished_at": None,
+        "command": None,
+        "return_code": None,
+        "output": None,
+        "sync_result": None,
+    }
+
+    try:
+        sync_result = sync_marts_to_bigquery(tables=tables)
+        execution_state.update({
+            "status": "success",
+            "finished_at": utc_now(),
+            "return_code": 0,
+            "output": f"Synced {sync_result['tables_synced']} table(s) to BigQuery dataset '{sync_result['dataset']}'.",
+            "sync_result": sync_result,
         })
 
     except Exception as exc:
@@ -159,9 +229,14 @@ def run_dbt(select: str, full_refresh: bool):
 
 @app.get("/health")
 def health():
+    has_creds = bool(
+        os.getenv("BQ_CREDENTIALS_B64", "").strip()
+        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    )
     return {
         "status": "ok",
         "service": "dbt-runner",
+        "bigquery_configured": has_creds,
     }
 
 
@@ -178,12 +253,17 @@ def run(request: RunRequest):
     if not execution_lock.acquire(blocking=False):
         raise HTTPException(
             status_code=409,
-            detail="A dbt execution is already running."
+            detail="A dbt or BigQuery sync execution is already running."
         )
 
     thread = threading.Thread(
         target=run_dbt,
-        args=(request.select, request.full_refresh),
+        args=(
+            request.select,
+            request.full_refresh,
+            request.sync_bigquery,
+            request.bq_tables,
+        ),
         daemon=True,
     )
 
@@ -191,6 +271,35 @@ def run(request: RunRequest):
 
     return {
         "status": "started",
+        "task": "dbt_run_and_sync" if request.sync_bigquery else "dbt_run",
         "select": request.select,
         "full_refresh": request.full_refresh,
+        "sync_bigquery": request.sync_bigquery,
+        "bq_tables": request.bq_tables,
+    }
+
+
+@app.post("/sync-bigquery")
+def sync_bigquery(request: SyncBigQueryRequest | None = None):
+
+    tables = request.tables if request else None
+
+    if not execution_lock.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="A dbt or BigQuery sync execution is already running."
+        )
+
+    thread = threading.Thread(
+        target=run_bigquery_sync,
+        args=(tables,),
+        daemon=True,
+    )
+
+    thread.start()
+
+    return {
+        "status": "started",
+        "task": "bigquery_sync",
+        "tables": tables or "all_marts",
     }

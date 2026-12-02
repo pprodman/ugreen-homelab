@@ -2,3 +2,4 @@ dbt-core==1.11.15
 dbt-postgres==1.11.0
 fastapi==0.116.1
 uvicorn[standard]==0.35.0
+google-cloud-bigquery==3.31.0

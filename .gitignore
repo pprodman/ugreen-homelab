@@ -1,1 +1,7 @@
+# Entorno
 .env
+
+# Credenciales locales
+secrets/
+*.json
+!package.json

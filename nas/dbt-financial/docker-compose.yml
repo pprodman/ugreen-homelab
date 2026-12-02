@@ -13,7 +13,7 @@ services:
       - ./project:/workspace
 
     environment:
-      TZ: ${TZ}
+      TZ: ${TZ:-Europe/Madrid}
 
       DBT_PROFILES_DIR: /workspace
 
@@ -22,6 +22,18 @@ services:
       DBT_DATABASE: ${DB_POSTGRES_SYSTEM_DB:-dwh_financial}
       DBT_USER: ${DB_POSTGRES_SYSTEM_USER}
       DBT_PASSWORD: ${DB_POSTGRES_SYSTEM_PASSWORD}
+
+      # BigQuery (publicación de marts para Looker Studio)
+      BQ_CREDENTIALS_B64: ${BQ_CREDENTIALS_B64:-}
+      BQ_PROJECT_ID: ${BQ_PROJECT_ID:-}
+      BQ_DATASET: ${BQ_DATASET:-marts}
+      BQ_LOCATION: ${BQ_LOCATION:-europe-southwest1}
+      BQ_SOURCE_SCHEMA: ${BQ_SOURCE_SCHEMA:-marts}
+
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
     networks:
       - bearslions_network

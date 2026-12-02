@@ -11,6 +11,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py /app/app.py
+COPY bq_sync.py /app/bq_sync.py
 
 WORKDIR /workspace
 
