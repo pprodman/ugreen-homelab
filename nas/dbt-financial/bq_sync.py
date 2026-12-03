@@ -209,6 +209,37 @@ def _ensure_dataset(
         return created.location or default_location
 
 
+def _recreate_if_layout_changed(
+    bq_client: bigquery.Client,
+    table_id: str,
+    job_config: bigquery.LoadJobConfig,
+) -> None:
+    """
+    BigQuery no permite cambiar el particionado o clustering de una tabla existente
+    mediante WRITE_TRUNCATE. Si la especificación cambió, eliminamos la tabla para recrearla.
+    """
+    try:
+        existing = bq_client.get_table(table_id)
+    except NotFound:
+        return
+
+    cur_tp = (
+        (existing.time_partitioning.type_, existing.time_partitioning.field)
+        if existing.time_partitioning
+        else None
+    )
+    new_tp = (
+        (job_config.time_partitioning.type_, job_config.time_partitioning.field)
+        if job_config.time_partitioning
+        else None
+    )
+    cur_cluster = list(existing.clustering_fields or [])
+    new_cluster = list(job_config.clustering_fields or [])
+
+    if cur_tp != new_tp or cur_cluster != new_cluster:
+        bq_client.delete_table(table_id, not_found_ok=True)
+
+
 def _sync_single_table(
     conn,
     bq_client: bigquery.Client,
@@ -289,6 +320,7 @@ def _sync_single_table(
                 empty_table.clustering_fields = job_config.clustering_fields
             bq_client.create_table(empty_table)
         else:
+            _recreate_if_layout_changed(bq_client, table_id, job_config)
             load_job = bq_client.load_table_from_file(
                 tmp,
                 table_id,
