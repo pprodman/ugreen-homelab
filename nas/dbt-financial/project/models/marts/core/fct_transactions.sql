@@ -1,5 +1,10 @@
 {{ config(
-    tags = ['mart', 'finance', 'core']
+    tags = ['mart', 'finance', 'core'],
+    post_hook = [
+        "CREATE INDEX IF NOT EXISTS idx_fct_transactions_accrual_month ON {{ this }} (accrual_month)",
+        "CREATE INDEX IF NOT EXISTS idx_fct_transactions_account_ym ON {{ this }} (account_id, bank_year_month)",
+        "ANALYZE {{ this }}"
+    ]
 ) }}
 
 WITH base AS (
@@ -10,6 +15,7 @@ enriched AS (
     SELECT
         source_hash,
         account_id,
+        account_name,
         bank,
         account_type,
         account_ownership,
@@ -23,10 +29,10 @@ enriched AS (
 
         -- ================================================================
         -- MES DE DEVENGO (Accrual Month)
-        -- Nóminas cobradas en días 1-16 se asignan a M-1
+        -- Nóminas y prestaciones cobradas en días 1-16 se asignan a M-1
         -- ================================================================
         CASE
-            WHEN category_id IN ('ING_NOMINA', 'ING_PRESTACIONES', 'ING_INDEMNIZACION') 
+            WHEN category_id IN ('ING_NOMINA', 'ING_PRESTACIONES', 'ING_INDEMNIZACION')
                  AND EXTRACT(DAY FROM value_date) <= 16
                 THEN (DATE_TRUNC('month', value_date) - INTERVAL '1 month')::DATE
             ELSE DATE_TRUNC('month', value_date)::DATE
@@ -55,6 +61,7 @@ enriched AS (
         adjustment_type,
         adjustment_amount,
         adjustment_reason,
+        source_row_id,
         loaded_at
 
     FROM base

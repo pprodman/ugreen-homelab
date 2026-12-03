@@ -2,24 +2,59 @@ version: 2
 
 sources:
   - name: raw
+    description: Extractos bancarios crudos ingeridos desde Google Sheets hacia PostgreSQL.
     database: dwh_financial
     schema: raw
+    loaded_at_field: loaded_at
+    freshness:
+      warn_after: {count: 14, period: day}
+      error_after: {count: 45, period: day}
 
     tables:
       - name: bankinter_account_personal
+        description: Movimientos cuenta corriente personal Bankinter.
       - name: bankinter_account_common
+        description: Movimientos cuenta corriente común Bankinter.
       - name: bankinter_card_personal
+        description: Movimientos tarjeta personal Bankinter.
       - name: bankinter_card_common
+        description: Movimientos tarjeta común Bankinter (titular Pablo).
       - name: bankinter_card_common_lledo
+        description: Movimientos tarjeta común Bankinter (titular Lledó).
       - name: cash
+        description: Movimientos de efectivo / caja.
       - name: revolut_account
+        description: Movimientos cuenta Revolut Personal.
+      - name: trade_republic
+        description: Movimientos cuenta remunerada / inversión Trade Republic.
 
   - name: stg
+    description: Tablas maestras y de reglas gestionadas desde Google Sheets.
     database: dwh_financial
     schema: stg
     tables:
       - name: dim_account
+        description: Catálogo maestro de cuentas y configuración de ingesta.
+        columns:
+          - name: account_id
+            data_tests:
+              - unique
+              - not_null
       - name: master_participants
+        description: Reglas de identificación de participantes/contactos.
       - name: dim_categories
+        description: Taxonomía jerárquica de grupos, categorías y subcategorías.
+        columns:
+          - name: category_id
+            data_tests:
+              - unique
+              - not_null
       - name: rules_mapping
+        description: Reglas comerciales por palabra clave y prioridad.
       - name: master_adjustments
+        description: Ajustes y overrides manuales por source_hash.
+        columns:
+          - name: source_hash
+            data_tests:
+              - unique
+              - not_null

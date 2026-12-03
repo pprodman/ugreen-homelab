@@ -9,6 +9,7 @@ WITH base AS (
         t.balance,
         t.source_row_id,
         t.loaded_at,
+        da.account_name,
         da.bank,
         da.account_type,
         da.owner AS account_ownership
@@ -31,7 +32,7 @@ classified_nature AS (
             WHEN description ~* '^(CAJA\s+[0-9]+|CAJERO|TRANSF\s+A\s+CAJERO)' 
                 THEN 'REGULAR'
             -- 4. Traspasos internos propios
-            WHEN description ~* 'CUENTA T[UÚ] Y YO|RECARGA REVOLUT|TRASPASO INTERNO|PABLO RODRIGUEZ' 
+            WHEN description ~* 'CUENTA T[UÚ] Y YO|RECARGA REVOLUT|TRADE REPUBLIC|TRASPASO INTERNO|PABLO RODRIGUEZ' 
                 THEN 'INTERNAL_TRANSFER'
             -- 5. Ingresos salariales y prestaciones
             WHEN description ~* 'TRANSF NOMI|PRESTACIONES SEGURIDAD SOCIAL' 
@@ -71,6 +72,7 @@ SELECT
 
     -- Identificadores y dimensiones de cuenta
     account_id,
+    account_name,
     bank,
     account_type,
     account_ownership,
@@ -81,4 +83,3 @@ SELECT
     loaded_at
 
 FROM classified_nature
-ORDER BY source_row_id ASC

@@ -9,6 +9,7 @@ WITH base AS (
         t.balance,
         t.source_row_id,
         t.loaded_at,
+        da.account_name,
         da.bank,
         da.account_type,
         da.owner AS account_ownership
@@ -48,6 +49,7 @@ SELECT
 
     -- Identificadores y dimensiones de cuenta
     account_id,
+    account_name,
     bank,
     account_type,
     account_ownership,
@@ -58,4 +60,3 @@ SELECT
     loaded_at
 
 FROM classified_nature
-ORDER BY source_row_id ASC

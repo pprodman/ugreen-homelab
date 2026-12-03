@@ -8,6 +8,8 @@ WITH unioned AS (
     SELECT * FROM {{ ref('int_cash') }}
     UNION ALL
     SELECT * FROM {{ ref('int_revolut') }}
+    UNION ALL
+    SELECT * FROM {{ ref('int_trade_republic') }}
 )
 
 SELECT
@@ -28,6 +30,7 @@ SELECT
 
     -- 4. Dimensiones de la cuenta / entidad
     account_id,
+    account_name,
     bank,
     account_type,
     account_ownership,

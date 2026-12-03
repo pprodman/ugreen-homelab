@@ -42,9 +42,9 @@ PG_TO_BQ_TYPE: dict[str, str] = {
 # Optimizaciones de BigQuery por tabla (particionado y clustering para Looker Studio)
 TABLE_OPTIMIZATIONS: dict[str, dict[str, Any]] = {
     "fct_transactions": {
-        "partition_field": "value_date",
+        "partition_field": "accrual_month",
         "partition_type": bigquery.TimePartitioningType.MONTH,
-        "clustering_fields": ["category_id", "account_id"],
+        "clustering_fields": ["group_name", "category_id", "account_id"],
     },
 }
 

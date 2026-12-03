@@ -1,5 +1,5 @@
 name: dwh_financial
-version: "1.0.0"
+version: "1.1.0"
 config-version: 2
 
 profile: dwh_financial
@@ -20,6 +20,11 @@ target-path: target
 clean-targets:
   - target
   - dbt_packages
+
+vars:
+  calendar_start_date: "2020-01-01"
+  calendar_end_date: "2030-12-31"
+  salaries_start_date: "2021-12-01"
 
 models:
   dwh_financial:

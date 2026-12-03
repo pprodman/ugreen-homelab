@@ -1,0 +1,107 @@
+{{ config(
+    tags = ['mart', 'finance', 'pnl', 'categories']
+) }}
+
+WITH expense_tx AS (
+    SELECT
+        accrual_month AS year_month,
+        EXTRACT(YEAR FROM accrual_month)::INT AS year,
+        EXTRACT(MONTH FROM accrual_month)::INT AS month,
+        group_name,
+        category_id,
+        category_name,
+        subcategory_name,
+        is_shared,
+        amount,
+        personal_amount
+    FROM {{ ref('fct_transactions') }}
+    WHERE is_pnl = TRUE
+      AND (
+          movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
+          OR category_id IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+      )
+),
+
+monthly_cat AS (
+    SELECT
+        year_month,
+        year,
+        month,
+        group_name,
+        category_id,
+        category_name,
+        subcategory_name,
+        is_shared,
+        COUNT(*) AS tx_count,
+        ROUND(-1 * SUM(personal_amount), 2) AS personal_spend,
+        ROUND(-1 * SUM(amount), 2) AS gross_amount,
+        ROUND(-1 * AVG(personal_amount), 2) AS avg_ticket
+    FROM expense_tx
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+),
+
+pnl AS (
+    SELECT
+        year_month,
+        personal_income,
+        personal_expense
+    FROM {{ ref('fct_monthly_pnl') }}
+),
+
+with_windows AS (
+    SELECT
+        TO_CHAR(mc.year_month, 'YYYY-MM') || '|' || mc.category_id || '|' || mc.is_shared::TEXT AS category_month_key,
+        mc.year_month,
+        mc.year,
+        mc.month,
+        mc.group_name,
+        mc.category_id,
+        mc.category_name,
+        mc.subcategory_name,
+        mc.is_shared,
+        mc.tx_count,
+        mc.personal_spend,
+        mc.gross_amount,
+        mc.avg_ticket,
+
+        -- Peso sobre ingresos y sobre gasto total del mes
+        ROUND(
+            mc.personal_spend / NULLIF(p.personal_income, 0),
+            4
+        ) AS pct_of_monthly_income,
+
+        ROUND(
+            mc.personal_spend / NULLIF(p.personal_expense, 0),
+            4
+        ) AS pct_of_monthly_spend,
+
+        -- Medias móviles 3M y 12M por categoría
+        ROUND(
+            AVG(mc.personal_spend) OVER (
+                PARTITION BY mc.category_id, mc.is_shared
+                ORDER BY mc.year_month ASC
+                ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_spend_ma_3m,
+
+        ROUND(
+            AVG(mc.personal_spend) OVER (
+                PARTITION BY mc.category_id, mc.is_shared
+                ORDER BY mc.year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_spend_ma_12m
+
+    FROM monthly_cat mc
+    LEFT JOIN pnl p
+        ON mc.year_month = p.year_month
+)
+
+SELECT
+    *,
+    ROUND(
+        (personal_spend - personal_spend_ma_3m) / NULLIF(personal_spend_ma_3m, 0),
+        4
+    ) AS deviation_vs_ma_3m_pct
+FROM with_windows
+ORDER BY year_month DESC, personal_spend DESC

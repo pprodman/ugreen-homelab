@@ -3,23 +3,18 @@
 ) }}
 
 WITH monthly_spine AS (
-    -- Extrae únicamente un registro por cada primer día de mes dentro de tu rango real
     SELECT DISTINCT start_of_month, year, month, year_month
     FROM {{ ref('dim_calendar') }}
-    WHERE start_of_month >= '2021-12-01'::DATE
+    WHERE start_of_month >= '{{ var("salaries_start_date") }}'::DATE
       AND start_of_month <= CURRENT_DATE - INTERVAL '1 month'
 ),
 
 devengo_laboral AS (
     SELECT
+        accrual_month AS accrual_date,
         personal_amount,
         merchant,
-        category_id,
-        CASE
-            WHEN EXTRACT(DAY FROM value_date) <= 16 
-                THEN (DATE_TRUNC('month', value_date) - INTERVAL '1 month')::DATE
-            ELSE DATE_TRUNC('month', value_date)::DATE
-        END AS accrual_date
+        category_id
     FROM {{ ref('fct_transactions') }}
     WHERE category_id IN ('ING_NOMINA', 'ING_PRESTACIONES')
 ),
@@ -51,6 +46,26 @@ base_salaries AS (
     FROM monthly_spine s
     LEFT JOIN aggregated_salaries a
         ON s.start_of_month = a.accrual_date
+),
+
+with_windows AS (
+    SELECT
+        *,
+        ROUND(
+            AVG(importe_total) OVER (
+                ORDER BY fecha ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS media_movil_12m,
+        ROUND(
+            SUM(importe_total) OVER (
+                PARTITION BY year
+                ORDER BY fecha ASC
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS ytd_importe_total,
+        LAG(importe_total, 12) OVER (ORDER BY fecha ASC) AS prev_year_importe_total
+    FROM base_salaries
 )
 
 SELECT
@@ -62,11 +77,11 @@ SELECT
     importe_nomina,
     importe_prestacion,
     importe_total,
+    media_movil_12m,
+    ytd_importe_total,
     ROUND(
-        AVG(importe_total) OVER (
-            ORDER BY fecha ASC
-            ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
-        ), 2
-    ) AS media_movil_12m
-FROM base_salaries
+        (importe_total - prev_year_importe_total) / NULLIF(prev_year_importe_total, 0),
+        4
+    ) AS yoy_pct
+FROM with_windows
 ORDER BY fecha DESC

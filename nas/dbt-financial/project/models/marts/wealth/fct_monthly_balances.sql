@@ -1,0 +1,131 @@
+{{ config(
+    tags = ['mart', 'finance', 'balances', 'wealth']
+) }}
+
+WITH liquid_tx AS (
+    SELECT
+        bank_year_month AS year_month,
+        value_date,
+        source_row_id,
+        account_id,
+        account_name,
+        bank,
+        account_type,
+        account_ownership,
+        amount,
+        balance
+    FROM {{ ref('fct_transactions') }}
+    -- Excluir tarjetas de crédito: sus extractos solo contienen cargos y no liquidaciones
+    WHERE account_type IN ('bank_account', 'cash')
+),
+
+accounts AS (
+    SELECT
+        account_id,
+        MAX(account_name) AS account_name,
+        MAX(bank) AS bank,
+        MAX(account_type) AS account_type,
+        MAX(account_ownership) AS account_ownership,
+        MIN(year_month) AS first_tx_month
+    FROM liquid_tx
+    GROUP BY account_id
+),
+
+calendar AS (
+    SELECT DISTINCT
+        start_of_month,
+        end_of_month AS month_end_date,
+        year_month AS year_month_str
+    FROM {{ ref('dim_calendar') }}
+    WHERE date_key <= CURRENT_DATE
+),
+
+account_months AS (
+    SELECT
+        c.start_of_month,
+        c.month_end_date,
+        c.year_month_str,
+        a.account_id,
+        a.account_name,
+        a.bank,
+        a.account_type,
+        a.account_ownership
+    FROM calendar c
+    INNER JOIN accounts a
+        ON c.start_of_month >= a.first_tx_month
+),
+
+monthly_cashflow AS (
+    SELECT
+        year_month,
+        account_id,
+        ROUND(SUM(amount), 2) AS net_monthly_flow,
+        COUNT(*) AS tx_count
+    FROM liquid_tx
+    GROUP BY 1, 2
+),
+
+last_reported_balance AS (
+    SELECT DISTINCT ON (year_month, account_id)
+        year_month,
+        account_id,
+        balance AS reported_month_balance
+    FROM liquid_tx
+    WHERE balance IS NOT NULL
+    ORDER BY year_month, account_id, value_date DESC, source_row_id DESC
+),
+
+combined AS (
+    SELECT
+        am.start_of_month,
+        am.month_end_date,
+        am.year_month_str AS year_month,
+        am.account_id,
+        am.account_name,
+        am.bank,
+        am.account_type,
+        am.account_ownership,
+        COALESCE(mc.tx_count, 0) AS tx_count,
+        COALESCE(mc.net_monthly_flow, 0.00) AS net_monthly_flow,
+        lrb.reported_month_balance
+    FROM account_months am
+    LEFT JOIN monthly_cashflow mc
+        ON am.start_of_month = mc.year_month
+       AND am.account_id = mc.account_id
+    LEFT JOIN last_reported_balance lrb
+        ON am.start_of_month = lrb.year_month
+       AND am.account_id = lrb.account_id
+),
+
+with_running_balance AS (
+    SELECT
+        *,
+        ROUND(
+            SUM(net_monthly_flow) OVER (
+                PARTITION BY account_id
+                ORDER BY month_end_date
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS ending_balance
+    FROM combined
+)
+
+SELECT
+    start_of_month,
+    month_end_date,
+    year_month,
+    account_id,
+    account_name,
+    bank,
+    account_type,
+    account_ownership,
+    tx_count,
+    net_monthly_flow,
+    ending_balance,
+    reported_month_balance,
+    CASE
+        WHEN reported_month_balance IS NOT NULL
+            THEN ROUND(ending_balance - reported_month_balance, 2)
+    END AS balance_diff
+FROM with_running_balance
+ORDER BY account_id, month_end_date

@@ -1,0 +1,170 @@
+version: 2
+
+models:
+  - name: dim_calendar
+    description: Dimensión de calendario diaria para relaciones y filtros temporales en Looker Studio.
+    columns:
+      - name: date_key
+        description: Fecha calendario (clave primaria).
+        data_tests:
+          - unique
+          - not_null
+      - name: start_of_month
+        data_tests:
+          - not_null
+      - name: end_of_month
+        data_tests:
+          - not_null
+
+  - name: fct_transactions
+    description: Tabla de hechos principal a grano de transacción con mes de devengo, reparto personal y clasificación completa.
+    columns:
+      - name: source_hash
+        description: Hash determinista único de la transacción.
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: source('stg', 'dim_account')
+                field: account_id
+      - name: category_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: source('stg', 'dim_categories')
+                field: category_id
+      - name: value_date
+        data_tests:
+          - not_null
+      - name: accrual_month
+        data_tests:
+          - not_null
+      - name: amount
+        data_tests:
+          - not_null
+      - name: personal_amount
+        data_tests:
+          - not_null
+      - name: movement_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['INCOME', 'EXPENSE', 'EXPENSE_REFUND', 'TRANSFER', 'NEUTRAL']
+      - name: is_pnl
+        data_tests:
+          - not_null
+      - name: is_shared
+        data_tests:
+          - not_null
+
+  - name: fct_monthly_pnl
+    description: P&L mensual personal y del hogar con tasa de ahorro, medias móviles 12M, acumulados YTD y variaciones MoM/YoY.
+    columns:
+      - name: year_month
+        description: Mes de devengo (primer día del mes).
+        data_tests:
+          - unique
+          - not_null
+      - name: personal_income
+        data_tests:
+          - not_null
+      - name: personal_expense
+        data_tests:
+          - not_null
+      - name: personal_net_savings
+        data_tests:
+          - not_null
+
+  - name: fct_monthly_category_spend
+    description: Gasto mensual P&L desglosado por grupo, categoría, subcategoría y naturaleza compartida, con medias móviles 3M/12M y desviaciones.
+    columns:
+      - name: category_month_key
+        description: Clave única compuesta (YYYY-MM|category_id|is_shared).
+        data_tests:
+          - unique
+          - not_null
+      - name: year_month
+        data_tests:
+          - not_null
+      - name: category_id
+        data_tests:
+          - not_null
+      - name: personal_spend
+        data_tests:
+          - not_null
+
+  - name: fct_salaries_monthly
+    description: Evolución mensual de nóminas y prestaciones en mes de devengo con media móvil 12M, YTD y YoY.
+    columns:
+      - name: fecha
+        data_tests:
+          - unique
+          - not_null
+      - name: importe_total
+        data_tests:
+          - not_null
+
+  - name: fct_household_monthly
+    description: Economía mensual del hogar y equilibrio de fondeos entre titulares en cuenta común.
+    columns:
+      - name: year_month
+        data_tests:
+          - unique
+          - not_null
+      - name: household_total_expense
+        data_tests:
+          - not_null
+
+  - name: fct_monthly_balances
+    description: Flujo neto y saldo acumulado mensual de cuentas líquidas (bancarias y efectivo), contrastado con saldo bancario real.
+    columns:
+      - name: start_of_month
+        data_tests:
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+      - name: account_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['bank_account', 'cash']
+      - name: ending_balance
+        data_tests:
+          - not_null
+
+  - name: fct_capex_summary
+    description: Seguimiento mensual y acumulado de inversión CAPEX en vivienda, disposiciones del préstamo y fondos propios adelantados.
+    columns:
+      - name: year_month
+        data_tests:
+          - unique
+          - not_null
+      - name: total_project_investment
+        data_tests:
+          - not_null
+
+  - name: fct_data_quality_inbox
+    description: Bandeja de transacciones sin clasificar o con comercio no identificado pendientes de regla o ajuste.
+    columns:
+      - name: source_hash
+        data_tests:
+          - unique
+          - not_null
+      - name: issue_type
+        data_tests:
+          - not_null
+
+  - name: fct_account_freshness
+    description: Estado de frescura, conteo de movimientos e incidencias pendientes por cuenta activa.
+    columns:
+      - name: account_id
+        data_tests:
+          - unique
+          - not_null

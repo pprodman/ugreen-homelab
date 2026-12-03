@@ -1,32 +1,44 @@
-WITH base AS (
-    SELECT * FROM {{ ref('int_transactions_unioned') }}
+WITH normalized_base AS (
+    SELECT
+        *,
+        {{ normalize_text('description') }} AS norm_description
+    FROM {{ ref('int_transactions_unioned') }}
+),
+
+normalized_participants AS (
+    SELECT
+        person_name,
+        LENGTH(keyword) AS keyword_len,
+        '%' || {{ normalize_text('keyword') }} || '%' AS keyword_pattern
+    FROM {{ source('stg', 'master_participants') }}
+    WHERE NULLIF(TRIM(keyword), '') IS NOT NULL
+),
+
+normalized_rules AS (
+    SELECT
+        category_id,
+        NULLIF(TRIM(merchant_name), '') AS rule_merchant,
+        priority,
+        LENGTH(keyword) AS keyword_len,
+        '%' || {{ normalize_text('keyword') }} || '%' AS keyword_pattern
+    FROM {{ source('stg', 'rules_mapping') }}
+    WHERE NULLIF(TRIM(keyword), '') IS NOT NULL
 ),
 
 /* ================================================================
    1. PARTICIPANTES
-   Detección inmune a \xa0 (CHR(160)), signos '#$', ';' y tildes.
+   Detección pre-normalizada (evita recalcular regex por cada par).
    ================================================================ */
 with_participant AS (
     SELECT DISTINCT ON (b.source_hash)
         b.*,
         p.person_name AS participant_name
-    FROM base b
-    LEFT JOIN {{ source('stg', 'master_participants') }} p
-        ON TRANSLATE(
-            REGEXP_REPLACE(
-                REPLACE(b.description, CHR(160), ' '), 
-                '[^a-zA-Z0-9]+', ' ', 'g'
-            ), 
-            'ÁÉÍÓÚáéíóú', 'AEIOUaeiou'
-           )
-           ILIKE '%' || 
-           TRANSLATE(
-            REGEXP_REPLACE(p.keyword, '[^a-zA-Z0-9]+', ' ', 'g'), 
-            'ÁÉÍÓÚáéíóú', 'AEIOUaeiou'
-           ) || '%'
-    ORDER BY 
-        b.source_hash, 
-        LENGTH(p.keyword) DESC NULLS LAST
+    FROM normalized_base b
+    LEFT JOIN normalized_participants p
+        ON b.norm_description LIKE p.keyword_pattern
+    ORDER BY
+        b.source_hash,
+        p.keyword_len DESC NULLS LAST
 ),
 
 /* ================================================================
@@ -36,22 +48,12 @@ with_mapping AS (
     SELECT
         p.*,
         r.category_id AS rule_category_id,
-        NULLIF(TRIM(r.merchant_name), '') AS rule_merchant,
-        r.priority
+        r.rule_merchant,
+        r.priority,
+        r.keyword_len AS rule_keyword_len
     FROM with_participant p
-    LEFT JOIN {{ source('stg', 'rules_mapping') }} r
-        ON TRANSLATE(
-            REGEXP_REPLACE(
-                REPLACE(p.description, CHR(160), ' '), 
-                '[^a-zA-Z0-9]+', ' ', 'g'
-            ), 
-            'ÁÉÍÓÚáéíóú', 'AEIOUaeiou'
-           )
-           ILIKE '%' || 
-           TRANSLATE(
-            REGEXP_REPLACE(r.keyword, '[^a-zA-Z0-9]+', ' ', 'g'), 
-            'ÁÉÍÓÚáéíóú', 'AEIOUaeiou'
-           ) || '%'
+    LEFT JOIN normalized_rules r
+        ON p.norm_description LIKE r.keyword_pattern
 ),
 
 mapping_ranked AS (
@@ -59,7 +61,7 @@ mapping_ranked AS (
         *,
         ROW_NUMBER() OVER (
             PARTITION BY source_hash
-            ORDER BY priority DESC NULLS LAST, LENGTH(description) DESC
+            ORDER BY priority DESC NULLS LAST, rule_keyword_len DESC NULLS LAST
         ) AS mapping_rank
     FROM with_mapping
 ),
@@ -100,7 +102,7 @@ resolved AS (
             END,
 
             -- 3. CASUÍSTICA ESPECÍFICA LLEDÓ AMORÓS
-            CASE 
+            CASE
                 WHEN a.participant_name = 'Lledó Amorós' AND a.account_ownership = 'personal'
                     THEN 'PAREJA_COMPENSA'
                 WHEN a.participant_name = 'Lledó Amorós' AND a.account_ownership = 'common' AND a.amount > 0
@@ -128,7 +130,7 @@ resolved AS (
                 WHEN a.transaction_nature = 'CARD_SETTLEMENT'      THEN 'MOV_LIQ_TARJETA'
                 WHEN a.transaction_nature = 'MORTGAGE_PAYMENT'     THEN 'FIX_HIPOTECA'
                 WHEN a.transaction_nature = 'LOAN_DISBURSEMENT'    THEN 'CPX_DISPOSICION'
-                WHEN a.transaction_nature = 'SALARY'              THEN 'ING_NOMINA'
+                WHEN a.transaction_nature = 'SALARY'               THEN 'ING_NOMINA'
                 WHEN a.transaction_nature = 'EXPENSE_REFUND'       THEN 'VAR_DEVOLUCION'
                 WHEN a.transaction_nature = 'REWARD'               THEN 'ING_RENDIMIENTOS'
                 WHEN a.transaction_nature = 'BIZUM' AND a.amount > 0 THEN 'ING_BIZUM'
@@ -156,6 +158,12 @@ resolved AS (
                     THEN 'Cajero'
             END,
 
+            -- Intereses o recompensas bancarias (ej. Trade Republic)
+            CASE
+                WHEN a.transaction_nature = 'REWARD' AND NULLIF(TRIM(a.bank), '') IS NOT NULL
+                    THEN a.bank
+            END,
+
             -- Movimientos internos de pareja o propios: neutral '-'
             CASE
                 WHEN a.participant_name IN ('Lledó Amorós', 'Pablo Rodríguez')
@@ -164,9 +172,9 @@ resolved AS (
 
             NULLIF(TRIM(a.participant_name), ''),
 
-            -- Heurísticas habituales...
-            CASE 
-                WHEN a.description ~* 'BIZUM' 
+            -- Heurísticas habituales
+            CASE
+                WHEN a.description ~* 'BIZUM'
                 THEN INITCAP(TRIM(
                     REGEXP_REPLACE(
                         REGEXP_REPLACE(
@@ -178,15 +186,15 @@ resolved AS (
                 ))
             END,
 
-            CASE 
-                WHEN a.description ~* '^(TRA\s*NS|TRANSF|TRANSFERENCIA)' 
+            CASE
+                WHEN a.description ~* '^(TRA\s*NS|TRANSF|TRANSFERENCIA)'
                 THEN INITCAP(TRIM(
                     REGEXP_REPLACE(
                         REGEXP_REPLACE(
                             REGEXP_REPLACE(
-                                REPLACE(a.description, CHR(160), ' '), 
-                                '^(TRA\s*NS\s*F?|TRANSF?)\s*(INTERNA|OTR[AS]*\s+ENTID|OTR[AS]*|I|NOMI[A-Z]*|\/)?\s*(\/|\:)?\s*|^(TRANSFERENCIA\s+(DE|A|FAVOR DE))\s*', 
-                                '', 
+                                REPLACE(a.description, CHR(160), ' '),
+                                '^(TRA\s*NS\s*F?|TRANSF?)\s*(INTERNA|OTR[AS]*\s+ENTID|OTR[AS]*|I|NOMI[A-Z]*|\/)?\s*(\/|\:)?\s*|^(TRANSFERENCIA\s+(DE|A|FAVOR DE))\s*',
+                                '',
                                 'i'
                             ),
                             '[;#$_/\\-]+', ' ', 'g'
@@ -196,16 +204,16 @@ resolved AS (
                 ))
             END,
 
-            CASE 
-                WHEN a.account_type = 'card' AND a.description LIKE '%,%' 
+            CASE
+                WHEN a.account_type = 'card' AND a.description LIKE '%,%'
                     THEN TRIM(SPLIT_PART(a.description, ',', 1))
                 WHEN a.account_type = 'card' AND LENGTH(TRIM(a.description)) > 0
                     THEN INITCAP(TRIM(a.description))
             END,
 
-            CASE 
-                WHEN a.description ~* '^(RECIBO|RECIB)\s*\/?' 
-                THEN TRIM(REGEXP_REPLACE(a.description, '^(RECIBO|RECIB)\s*\/?\s*', '', 'i')) 
+            CASE
+                WHEN a.description ~* '^(RECIBO|RECIB)\s*\/?'
+                THEN TRIM(REGEXP_REPLACE(a.description, '^(RECIBO|RECIB)\s*\/?\s*', '', 'i'))
             END,
 
             'No Identificado'
@@ -243,6 +251,7 @@ final AS (
         -- Identificadores y cuentas
         source_hash,
         account_id,
+        account_name,
         bank,
         account_type,
         account_ownership,
@@ -275,11 +284,11 @@ final AS (
             -- 1. Ajustes manuales explícitos
             WHEN adjustment_type = 'PARTNER_EXPENSE' THEN 0.00
             WHEN adjustment_type = 'MY_EXPENSE'      THEN ROUND(amount, 2)
-            WHEN adjustment_type = 'PARTIAL_EXPENSE' 
+            WHEN adjustment_type = 'PARTIAL_EXPENSE'
                 THEN -ROUND((ABS(amount) - ABS(COALESCE(adjustment_amount, 0))) * 0.50, 2)
 
-             -- 2. Cuentas individuales: 100% tuyo (incluye ingresos, gastos y traspasos internos)
-            WHEN account_ownership = 'personal' 
+            -- 2. Cuentas individuales: 100% tuyo (incluye ingresos, gastos y traspasos internos)
+            WHEN account_ownership = 'personal'
                 THEN ROUND(amount, 2)
 
             -- 3. Fondeos a cuenta común: el tuyo entra al 100% en tu patrimonio, el de Lledó al 0%
@@ -289,28 +298,37 @@ final AS (
                 THEN 0.00
 
             -- 4. Cuenta/tarjeta común: 50% en ingresos, gastos, devoluciones y CAPEX
-            WHEN account_ownership = 'common' 
-                 AND (resolved_movement_type IN ('EXPENSE', 'INCOME', 'EXPENSE_REFUND') 
+            WHEN account_ownership = 'common'
+                 AND (resolved_movement_type IN ('EXPENSE', 'INCOME', 'EXPENSE_REFUND')
                       OR final_category_id LIKE 'CPX_%'
                       OR transaction_nature = 'CARD_SETTLEMENT')
                 THEN ROUND(amount * 0.50, 2)
 
-            ELSE 0.00  
+            ELSE 0.00
         END AS personal_amount,
 
         -- Porcentaje de atribución coherente con personal_amount
         CASE
-            WHEN adjustment_type = 'PARTNER_EXPENSE' THEN 0.00
-            WHEN adjustment_type = 'MY_EXPENSE'      THEN 1.00
-            WHEN final_category_id = 'MOV_FONDEO_COMUN' AND final_participant_name = 'Pablo Rodríguez' THEN 1.00
-            WHEN final_category_id = 'MOV_FONDEO_COMUN' THEN 0.00
-            WHEN account_ownership = 'personal' THEN 1.00
-            WHEN account_ownership = 'common' 
-                 AND (resolved_movement_type IN ('EXPENSE', 'INCOME', 'EXPENSE_REFUND') 
+            WHEN adjustment_type = 'PARTNER_EXPENSE' THEN 0.0000
+            WHEN adjustment_type = 'MY_EXPENSE'      THEN 1.0000
+            WHEN adjustment_type = 'PARTIAL_EXPENSE'
+                THEN COALESCE(
+                    ROUND(
+                        ((ABS(amount) - ABS(COALESCE(adjustment_amount, 0))) * 0.50)
+                        / NULLIF(ABS(amount), 0),
+                        4
+                    ),
+                    0.0000
+                )
+            WHEN final_category_id = 'MOV_FONDEO_COMUN' AND final_participant_name = 'Pablo Rodríguez' THEN 1.0000
+            WHEN final_category_id = 'MOV_FONDEO_COMUN' THEN 0.0000
+            WHEN account_ownership = 'personal' THEN 1.0000
+            WHEN account_ownership = 'common'
+                 AND (resolved_movement_type IN ('EXPENSE', 'INCOME', 'EXPENSE_REFUND')
                       OR final_category_id LIKE 'CPX_%'
                       OR transaction_nature = 'CARD_SETTLEMENT')
-                THEN 0.50
-            ELSE 0.00
+                THEN 0.5000
+            ELSE 0.0000
         END AS personal_share_pct,
 
         -- P&L RIGUROSO (Excluye transferencias, CAPEX y gastos ajenos)
@@ -345,7 +363,7 @@ final AS (
 
             -- Gastos en cuenta o tarjeta común
             WHEN account_ownership = 'common' AND transaction_nature != 'CARD_SETTLEMENT' THEN TRUE
-            WHEN account_ownership = 'common' AND transaction_nature = 'CARD_SETTLEMENT' 
+            WHEN account_ownership = 'common' AND transaction_nature = 'CARD_SETTLEMENT'
                  AND category_id_override IS NOT NULL THEN TRUE
 
             -- Compensaciones mutuas de pareja en cuenta personal

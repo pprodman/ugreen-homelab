@@ -40,6 +40,7 @@ execution_state = {
 class RunRequest(BaseModel):
     select: str = "staging"
     full_refresh: bool = False
+    run_tests: bool = False
     sync_bigquery: bool = False
     bq_tables: list[str] | None = None
 
@@ -56,9 +57,16 @@ ALLOWED_SELECTS = {
     "staging",
     "intermediate",
     "marts",
+    "marts.core",
+    "marts.pnl",
+    "marts.household",
+    "marts.wealth",
+    "marts.capex",
+    "marts.quality",
     "staging+",
     "intermediate+",
     "marts+",
+    "tag:mart",
     "*",
 }
 
@@ -108,14 +116,16 @@ def validate_select(select: str):
 def run_dbt(
     select: str,
     full_refresh: bool,
+    run_tests: bool = False,
     sync_bigquery: bool = False,
     bq_tables: list[str] | None = None,
 ):
     global execution_state
 
+    dbt_subcommand = "build" if run_tests else "run"
     command = [
         "dbt",
-        "run",
+        dbt_subcommand,
         "--select",
         *select.split(),
     ]
@@ -123,9 +133,10 @@ def run_dbt(
     if full_refresh:
         command.append("--full-refresh")
 
+    task_base = "dbt_build" if run_tests else "dbt_run"
     execution_state = {
         "status": "running",
-        "task": "dbt_run_and_sync" if sync_bigquery else "dbt_run",
+        "task": f"{task_base}_and_sync" if sync_bigquery else task_base,
         "started_at": utc_now(),
         "finished_at": None,
         "command": command,
@@ -261,6 +272,7 @@ def run(request: RunRequest):
         args=(
             request.select,
             request.full_refresh,
+            request.run_tests,
             request.sync_bigquery,
             request.bq_tables,
         ),
@@ -269,11 +281,13 @@ def run(request: RunRequest):
 
     thread.start()
 
+    task_base = "dbt_build" if request.run_tests else "dbt_run"
     return {
         "status": "started",
-        "task": "dbt_run_and_sync" if request.sync_bigquery else "dbt_run",
+        "task": f"{task_base}_and_sync" if request.sync_bigquery else task_base,
         "select": request.select,
         "full_refresh": request.full_refresh,
+        "run_tests": request.run_tests,
         "sync_bigquery": request.sync_bigquery,
         "bq_tables": request.bq_tables,
     }
