@@ -80,6 +80,14 @@ models:
       - name: personal_net_savings
         data_tests:
           - not_null
+      - name: is_latest_month
+        description: TRUE únicamente en el último mes cargado en la tabla (para KPIs en Looker Studio).
+        data_tests:
+          - not_null
+      - name: is_latest_closed_month
+        description: TRUE únicamente en el último mes completo cerrado anterior al mes en curso.
+        data_tests:
+          - not_null
 
   - name: fct_monthly_category_spend
     description: Gasto mensual P&L desglosado por grupo, categoría, subcategoría y naturaleza compartida, con medias móviles 3M/12M y desviaciones.
@@ -136,6 +144,12 @@ models:
               arguments:
                 values: ['bank_account', 'cash']
       - name: ending_balance
+        data_tests:
+          - not_null
+      - name: is_latest_month
+        data_tests:
+          - not_null
+      - name: is_latest_closed_month
         data_tests:
           - not_null
 

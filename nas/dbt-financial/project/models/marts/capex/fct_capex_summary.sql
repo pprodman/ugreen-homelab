@@ -54,6 +54,7 @@ SELECT
     ROUND(
         SUM(total_project_investment - loan_disbursements) OVER (ORDER BY year_month ASC),
         2
-    ) AS cum_own_funds
+    ) AS cum_own_funds,
+    {{ latest_month_flags('year_month') }}
 FROM monthly_capex
 ORDER BY year_month DESC

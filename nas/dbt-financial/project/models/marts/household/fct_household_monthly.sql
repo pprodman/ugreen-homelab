@@ -107,7 +107,10 @@ SELECT
             ORDER BY year_month ASC
             ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
         ), 2
-    ) AS household_expense_ma_12m
+    ) AS household_expense_ma_12m,
+
+    -- Flags para KPIs de último mes en Looker Studio
+    {{ latest_month_flags('year_month') }}
 
 FROM monthly_household
 ORDER BY year_month DESC

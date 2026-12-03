@@ -82,6 +82,7 @@ SELECT
     ROUND(
         (importe_total - prev_year_importe_total) / NULLIF(prev_year_importe_total, 0),
         4
-    ) AS yoy_pct
+    ) AS yoy_pct,
+    {{ latest_month_flags('fecha') }}
 FROM with_windows
 ORDER BY fecha DESC

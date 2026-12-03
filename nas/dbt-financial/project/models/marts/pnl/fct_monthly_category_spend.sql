@@ -102,6 +102,7 @@ SELECT
     ROUND(
         (personal_spend - personal_spend_ma_3m) / NULLIF(personal_spend_ma_3m, 0),
         4
-    ) AS deviation_vs_ma_3m_pct
+    ) AS deviation_vs_ma_3m_pct,
+    {{ latest_month_flags('year_month') }}
 FROM with_windows
 ORDER BY year_month DESC, personal_spend DESC

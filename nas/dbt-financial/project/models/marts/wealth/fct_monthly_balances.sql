@@ -126,6 +126,7 @@ SELECT
     CASE
         WHEN reported_month_balance IS NOT NULL
             THEN ROUND(ending_balance - reported_month_balance, 2)
-    END AS balance_diff
+    END AS balance_diff,
+    {{ latest_month_flags('start_of_month') }}
 FROM with_running_balance
 ORDER BY account_id, month_end_date

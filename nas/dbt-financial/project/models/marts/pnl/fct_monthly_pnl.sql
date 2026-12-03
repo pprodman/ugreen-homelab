@@ -202,7 +202,10 @@ SELECT
     ROUND(
         (personal_expense - yoy_prev_personal_expense) / NULLIF(yoy_prev_personal_expense, 0),
         4
-    ) AS personal_expense_yoy_pct
+    ) AS personal_expense_yoy_pct,
+
+    -- Flags para KPIs de último mes en Looker Studio
+    {{ latest_month_flags('year_month') }}
 
 FROM with_ratios_and_lags
 ORDER BY year_month DESC
