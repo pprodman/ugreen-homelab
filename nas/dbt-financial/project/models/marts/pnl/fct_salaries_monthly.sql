@@ -2,11 +2,18 @@
     tags = ['mart', 'finance', 'salaries']
 ) }}
 
-WITH monthly_spine AS (
-    SELECT DISTINCT start_of_month, year, month, year_month
-    FROM {{ ref('dim_calendar') }}
-    WHERE start_of_month >= '{{ var("salaries_start_date") }}'::DATE
-      AND start_of_month <= CURRENT_DATE - INTERVAL '1 month'
+WITH max_available_month AS (
+    -- Fuente de verdad: último mes con datos reales en fct_transactions (no CURRENT_DATE)
+    SELECT MAX(accrual_month) AS max_month
+    FROM {{ ref('fct_transactions') }}
+),
+
+monthly_spine AS (
+    SELECT DISTINCT c.start_of_month, c.year, c.month, c.year_month
+    FROM {{ ref('dim_calendar') }} c
+    CROSS JOIN max_available_month m
+    WHERE c.start_of_month >= '{{ var("salaries_start_date") }}'::DATE
+      AND c.start_of_month <= m.max_month
 ),
 
 devengo_laboral AS (

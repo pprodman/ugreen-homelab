@@ -31,13 +31,20 @@ accounts AS (
     GROUP BY account_id
 ),
 
+max_available_month AS (
+    -- Fuente de verdad: último mes con movimientos reales en fct_transactions (no CURRENT_DATE)
+    SELECT MAX(year_month) AS max_month
+    FROM liquid_tx
+),
+
 calendar AS (
     SELECT DISTINCT
-        start_of_month,
-        end_of_month AS month_end_date,
-        year_month AS year_month_str
-    FROM {{ ref('dim_calendar') }}
-    WHERE date_key <= CURRENT_DATE
+        c.start_of_month,
+        c.end_of_month AS month_end_date,
+        c.year_month AS year_month_str
+    FROM {{ ref('dim_calendar') }} c
+    CROSS JOIN max_available_month m
+    WHERE c.start_of_month <= m.max_month
 ),
 
 account_months AS (
