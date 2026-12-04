@@ -182,3 +182,61 @@ models:
         data_tests:
           - unique
           - not_null
+
+  - name: fct_executive_kpi_monthly
+    description: Tabla ejecutiva consolidada (P&L + liquidez) para la Página 1 de Looker Studio sin Data Blends, con patrimonio líquido personal, runway en meses, regla 50/30/20 y esfuerzo hipotecario.
+    columns:
+      - name: year_month
+        description: Mes de devengo (clave primaria).
+        data_tests:
+          - unique
+          - not_null
+      - name: personal_liquid_net_worth
+        description: Liquidez personal total (100% cuentas personales + 50% cuenta común).
+        data_tests:
+          - not_null
+      - name: is_latest_month
+        data_tests:
+          - not_null
+      - name: is_latest_closed_month
+        data_tests:
+          - not_null
+
+  - name: fct_annual_summary
+    description: Resumen anual comparativo (2021-actualidad) con tasa de ahorro anual real, medias mensuales, liquidez a cierre de año y variaciones YoY.
+    columns:
+      - name: year
+        description: Año natural de devengo (clave primaria).
+        data_tests:
+          - unique
+          - not_null
+      - name: annual_income
+        data_tests:
+          - not_null
+      - name: annual_expense
+        data_tests:
+          - not_null
+      - name: annual_savings_rate_pct
+        data_tests:
+          - not_null
+
+  - name: fct_merchant_summary
+    description: Perfilado de comercios en ventana móvil de 12 meses reales y YTD para detectar gasto hormiga, suscripciones recurrentes y concentración de gasto.
+    columns:
+      - name: merchant_category_key
+        description: Clave única compuesta (merchant|category_id).
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant
+        data_tests:
+          - not_null
+      - name: total_spend_all
+        data_tests:
+          - not_null
+      - name: is_recurring
+        data_tests:
+          - not_null
+      - name: is_ant_expense
+        data_tests:
+          - not_null
