@@ -146,6 +146,14 @@ models:
       - name: ending_balance
         data_tests:
           - not_null
+      - name: personal_ending_balance
+        description: Saldo atribuible a tu patrimonio personal (100% cuentas personales + 50% cuentas comunes).
+        data_tests:
+          - not_null
+      - name: liquidity_bucket
+        description: Clasificación de liquidez (Remunerado / Inversión, Cuenta Corriente, Efectivo).
+        data_tests:
+          - not_null
       - name: is_latest_month
         data_tests:
           - not_null

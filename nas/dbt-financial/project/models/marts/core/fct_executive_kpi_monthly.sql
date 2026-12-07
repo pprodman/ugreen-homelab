@@ -12,13 +12,9 @@ balances_monthly AS (
         ROUND(SUM(CASE WHEN account_ownership = 'personal' THEN ending_balance ELSE 0.00 END), 2) AS personal_accounts_balance,
         ROUND(SUM(CASE WHEN account_ownership = 'common' THEN ending_balance ELSE 0.00 END), 2) AS common_accounts_balance,
         ROUND(SUM(ending_balance), 2) AS total_family_liquidity,
-        ROUND(
-            SUM(CASE
-                WHEN account_ownership = 'personal' THEN ending_balance
-                WHEN account_ownership = 'common' THEN ending_balance * 0.50
-                ELSE 0.00
-            END), 2
-        ) AS personal_liquid_net_worth
+        ROUND(SUM(personal_ending_balance), 2) AS personal_liquid_net_worth,
+        ROUND(SUM(CASE WHEN liquidity_bucket = 'Remunerado / Inversión' THEN personal_ending_balance ELSE 0.00 END), 2) AS remunerated_liquidity,
+        ROUND(SUM(CASE WHEN liquidity_bucket != 'Remunerado / Inversión' THEN personal_ending_balance ELSE 0.00 END), 2) AS idle_liquidity
     FROM {{ ref('fct_monthly_balances') }}
     GROUP BY start_of_month
 ),
@@ -90,7 +86,14 @@ joined AS (
         COALESCE(b.personal_accounts_balance, 0.00) AS personal_accounts_balance,
         COALESCE(b.common_accounts_balance, 0.00) AS common_accounts_balance,
         COALESCE(b.total_family_liquidity, 0.00) AS total_family_liquidity,
-        COALESCE(b.personal_liquid_net_worth, 0.00) AS personal_liquid_net_worth
+        COALESCE(b.personal_liquid_net_worth, 0.00) AS personal_liquid_net_worth,
+        COALESCE(b.remunerated_liquidity, 0.00) AS remunerated_liquidity,
+        COALESCE(b.idle_liquidity, 0.00) AS idle_liquidity,
+        CASE
+            WHEN COALESCE(b.personal_liquid_net_worth, 0) > 0
+                THEN ROUND(COALESCE(b.remunerated_liquidity, 0.00) / b.personal_liquid_net_worth, 4)
+            ELSE 0.0000
+        END AS remunerated_liquidity_pct
 
     FROM pnl p
     LEFT JOIN balances_monthly b

@@ -126,9 +126,29 @@ SELECT
     bank,
     account_type,
     account_ownership,
+
+    -- Clasificación "Dinero Trabajando vs Parado" (configurable en dbt_project.yml)
+    CASE
+        WHEN account_id IN (
+            {%- for acc in var('remunerated_accounts') -%}
+                '{{ acc }}'{{ "," if not loop.last }}
+            {%- endfor -%}
+        ) THEN 'Remunerado / Inversión'
+        WHEN account_type = 'cash' THEN 'Efectivo'
+        ELSE 'Cuenta Corriente'
+    END AS liquidity_bucket,
+
     tx_count,
     net_monthly_flow,
+    CASE
+        WHEN account_ownership = 'common' THEN ROUND(net_monthly_flow * 0.50, 2)
+        ELSE net_monthly_flow
+    END AS personal_net_monthly_flow,
     ending_balance,
+    CASE
+        WHEN account_ownership = 'common' THEN ROUND(ending_balance * 0.50, 2)
+        ELSE ending_balance
+    END AS personal_ending_balance,
     reported_month_balance,
     CASE
         WHEN reported_month_balance IS NOT NULL

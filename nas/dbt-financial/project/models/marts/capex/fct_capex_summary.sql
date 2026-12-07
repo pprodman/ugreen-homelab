@@ -43,18 +43,29 @@ monthly_capex AS (
 
     FROM capex_tx
     GROUP BY accrual_month
+),
+
+with_cum AS (
+    SELECT
+        *,
+        ROUND(SUM(total_project_investment) OVER (ORDER BY year_month ASC), 2) AS cum_project_investment,
+        ROUND(SUM(personal_project_investment) OVER (ORDER BY year_month ASC), 2) AS cum_personal_investment,
+        ROUND(SUM(loan_disbursements) OVER (ORDER BY year_month ASC), 2) AS cum_loan_disbursements,
+        ROUND(SUM(personal_loan_disbursements) OVER (ORDER BY year_month ASC), 2) AS cum_personal_loan_disbursements,
+        ROUND(
+            SUM(total_project_investment - loan_disbursements) OVER (ORDER BY year_month ASC),
+            2
+        ) AS cum_own_funds,
+        ROUND(
+            SUM(personal_project_investment - personal_loan_disbursements) OVER (ORDER BY year_month ASC),
+            2
+        ) AS cum_personal_own_funds
+    FROM monthly_capex
 )
 
 SELECT
     *,
-    ROUND(SUM(total_project_investment) OVER (ORDER BY year_month ASC), 2) AS cum_project_investment,
-    ROUND(SUM(personal_project_investment) OVER (ORDER BY year_month ASC), 2) AS cum_personal_investment,
-    ROUND(SUM(loan_disbursements) OVER (ORDER BY year_month ASC), 2) AS cum_loan_disbursements,
-    ROUND(SUM(personal_loan_disbursements) OVER (ORDER BY year_month ASC), 2) AS cum_personal_loan_disbursements,
-    ROUND(
-        SUM(total_project_investment - loan_disbursements) OVER (ORDER BY year_month ASC),
-        2
-    ) AS cum_own_funds,
+    ROUND(cum_loan_disbursements / NULLIF(cum_project_investment, 0), 4) AS pct_loan_financed,
     {{ latest_month_flags('year_month') }}
-FROM monthly_capex
+FROM with_cum
 ORDER BY year_month DESC

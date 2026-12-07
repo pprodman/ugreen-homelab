@@ -21,6 +21,9 @@ WITH pnl_annual AS (
 salaries_annual AS (
     SELECT
         year,
+        COUNT(*) FILTER (WHERE importe_total > 0) AS salary_months,
+        ROUND(SUM(importe_nomina), 2) AS annual_nomina,
+        ROUND(SUM(importe_prestacion), 2) AS annual_prestacion,
         ROUND(SUM(importe_total), 2) AS annual_salary_total
     FROM {{ ref('fct_salaries_monthly') }}
     GROUP BY year
@@ -64,7 +67,11 @@ combined AS (
         p.avg_monthly_income,
         p.avg_monthly_expense,
         p.avg_monthly_savings,
+        COALESCE(s.salary_months, 0) AS salary_months,
+        COALESCE(s.annual_nomina, 0.00) AS annual_nomina,
+        COALESCE(s.annual_prestacion, 0.00) AS annual_prestacion,
         COALESCE(s.annual_salary_total, 0.00) AS annual_salary_total,
+        ROUND(COALESCE(s.annual_salary_total, 0.00) / NULLIF(s.salary_months, 0), 2) AS avg_monthly_salary,
         COALESCE(c.annual_capex_investment, 0.00) AS annual_capex_investment,
         COALESCE(c.annual_personal_capex_investment, 0.00) AS annual_personal_capex_investment,
         COALESCE(l.year_end_personal_liquidity, 0.00) AS year_end_personal_liquidity,
@@ -72,7 +79,8 @@ combined AS (
 
         LAG(p.annual_income, 1) OVER (ORDER BY p.year ASC) AS prev_annual_income,
         LAG(p.annual_expense, 1) OVER (ORDER BY p.year ASC) AS prev_annual_expense,
-        LAG(p.annual_net_savings, 1) OVER (ORDER BY p.year ASC) AS prev_annual_savings
+        LAG(p.annual_net_savings, 1) OVER (ORDER BY p.year ASC) AS prev_annual_savings,
+        LAG(COALESCE(s.annual_salary_total, 0.00), 1) OVER (ORDER BY p.year ASC) AS prev_annual_salary
 
     FROM pnl_annual p
     LEFT JOIN salaries_annual s ON p.year = s.year
@@ -92,7 +100,11 @@ SELECT
     avg_monthly_income,
     avg_monthly_expense,
     avg_monthly_savings,
+    salary_months,
+    annual_nomina,
+    annual_prestacion,
     annual_salary_total,
+    avg_monthly_salary,
     annual_capex_investment,
     annual_personal_capex_investment,
     year_end_personal_liquidity,
@@ -102,6 +114,7 @@ SELECT
     ROUND((annual_income - prev_annual_income) / NULLIF(prev_annual_income, 0), 4) AS income_yoy_pct,
     ROUND((annual_expense - prev_annual_expense) / NULLIF(prev_annual_expense, 0), 4) AS expense_yoy_pct,
     ROUND((annual_net_savings - prev_annual_savings) / NULLIF(ABS(prev_annual_savings), 0), 4) AS savings_yoy_pct,
+    ROUND((annual_salary_total - prev_annual_salary) / NULLIF(prev_annual_salary, 0), 4) AS salary_yoy_pct,
 
     COALESCE(year = MAX(year) OVER (), FALSE) AS is_latest_year
 

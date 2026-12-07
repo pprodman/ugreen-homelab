@@ -25,6 +25,8 @@ vars:
   calendar_start_date: "2020-01-01"
   calendar_end_date: "2030-12-31"
   salaries_start_date: "2021-12-01"
+  remunerated_accounts:
+    - "TRADE_REPUBLIC"
 
 models:
   dwh_financial:
