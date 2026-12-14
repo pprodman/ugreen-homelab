@@ -248,3 +248,36 @@ models:
       - name: is_ant_expense
         data_tests:
           - not_null
+
+  - name: fct_monthly_cashflow_matrix
+    description: Tabla contable en formato largo optimizada para Tabla Dinámica (Pivot Table) de Cashflow Mensual en Looker Studio, con secciones ordenadas (01. Ingresos a 06. CAPEX), separación Personas P2P vs Comercios y signos contables reales.
+    columns:
+      - name: cashflow_matrix_key
+        description: Clave única compuesta (YYYY-MM|section_order|category_id|cashflow_subcategory|is_pnl).
+        data_tests:
+          - unique
+          - not_null
+      - name: year_month
+        data_tests:
+          - not_null
+      - name: section_order
+        data_tests:
+          - not_null
+      - name: cashflow_section
+        data_tests:
+          - not_null
+      - name: cashflow_category
+        data_tests:
+          - not_null
+      - name: cashflow_subcategory
+        data_tests:
+          - not_null
+      - name: personal_amount
+        data_tests:
+          - not_null
+      - name: is_latest_month
+        data_tests:
+          - not_null
+      - name: is_latest_closed_month
+        data_tests:
+          - not_null

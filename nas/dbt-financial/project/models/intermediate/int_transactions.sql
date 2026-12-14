@@ -95,9 +95,11 @@ resolved AS (
             -- 1. Override manual
             a.category_id_override,
 
-            -- 2. EXCEPCIÓN: Retirada de efectivo en ventanilla/cajero propio
+            -- 2. EXCEPCIÓN: Retirada de efectivo en ventanilla/cajero propio (excluyendo comisiones)
             CASE
-                WHEN a.description ~* '\m(CAJA|CAJERO)\M' AND a.amount < 0
+                WHEN a.description ~* '\m(CAJA|CAJERO)\M'
+                    AND a.description !~* 'COMISI'
+                    AND a.amount < 0
                     THEN 'VAR_CAJERO'
             END,
 
@@ -140,9 +142,11 @@ resolved AS (
             END
         ) AS final_category_id,
 
-        -- B. RESOLUCIÓN DE PARTICIPANTE (Evitar vincular a Pablo si es cajero)
+        -- B. RESOLUCIÓN DE PARTICIPANTE (Evitar vincular a Pablo si es cajero, excluyendo comisiones)
         CASE
-            WHEN a.description ~* '\m(CAJA|CAJERO)\M' AND a.amount < 0
+            WHEN a.description ~* '\m(CAJA|CAJERO)\M'
+                 AND a.description !~* 'COMISI'
+                 AND a.amount < 0
                 THEN NULL
             ELSE a.participant_name
         END AS final_participant_name,
@@ -152,9 +156,11 @@ resolved AS (
             NULLIF(TRIM(a.merchant_override), ''),
             NULLIF(TRIM(a.rule_merchant), ''),
 
-            -- Si es retirada en ventanilla o cajero
+            -- Si es retirada en ventanilla o cajero (excluyendo comisiones)
             CASE
-                WHEN a.description ~* '\m(CAJA|CAJERO)\M' AND a.amount < 0
+                WHEN a.description ~* '\m(CAJA|CAJERO)\M'
+                     AND a.description !~* 'COMISI'
+                     AND a.amount < 0
                     THEN 'Cajero'
             END,
 
