@@ -22,7 +22,7 @@ monthly_household AS (
         ROUND(-1 * SUM(CASE
             WHEN is_shared = TRUE
                  AND movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
-                 AND group_name IN ('Gastos Fijos', 'Gastos Compartidos')
+                 AND (group_name = 'Gastos Fijos' OR category_id = 'P2P_PAREJA')
                 THEN amount
             ELSE 0.00
         END), 2) AS household_fixed_expense,
@@ -37,13 +37,13 @@ monthly_household AS (
 
         -- Hipoteca (100% y parte personal)
         ROUND(-1 * SUM(CASE
-            WHEN category_id = 'FIX_HIPOTECA'
+            WHEN category_id = 'GAS_HIPOTECA'
                 THEN amount
             ELSE 0.00
         END), 2) AS mortgage_household_amount,
 
         ROUND(-1 * SUM(CASE
-            WHEN category_id = 'FIX_HIPOTECA'
+            WHEN category_id = 'GAS_HIPOTECA'
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS mortgage_personal_amount,
@@ -51,7 +51,7 @@ monthly_household AS (
         -- Parte personal del gasto compartido (incluye compensaciones de pareja)
         ROUND(-1 * SUM(CASE
             WHEN is_shared = TRUE
-                 AND (movement_type IN ('EXPENSE', 'EXPENSE_REFUND') OR category_id = 'PAREJA_COMPENSA')
+                 AND (movement_type IN ('EXPENSE', 'EXPENSE_REFUND') OR category_id = 'P2P_PAREJA')
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS personal_shared_expense,
@@ -71,14 +71,14 @@ monthly_household AS (
 
         -- Compensaciones directas entre pareja en cuenta personal (+ recibe Pablo / - paga Pablo)
         ROUND(SUM(CASE
-            WHEN category_id = 'PAREJA_COMPENSA'
+            WHEN category_id = 'P2P_PAREJA'
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS partner_compensation_net
 
     FROM tx
     GROUP BY accrual_month
-    HAVING SUM(CASE WHEN is_shared = TRUE OR category_id IN ('MOV_FONDEO_COMUN', 'PAREJA_COMPENSA') THEN 1 ELSE 0 END) > 0
+    HAVING SUM(CASE WHEN is_shared = TRUE OR category_id IN ('MOV_FONDEO_COMUN', 'P2P_PAREJA') THEN 1 ELSE 0 END) > 0
 )
 
 SELECT

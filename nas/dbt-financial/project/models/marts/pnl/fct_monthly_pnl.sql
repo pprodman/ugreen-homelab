@@ -15,43 +15,43 @@ monthly_pnl AS (
         -- ================================================================
         -- 1. P&L PERSONAL (Gastos en positivo; compensaciones netean gasto)
         -- ================================================================
-        -- Ingresos reales (excluye compensaciones de gastos)
+        -- Ingresos reales (excluye compensaciones P2P que netean gasto)
         ROUND(SUM(CASE
             WHEN is_pnl = TRUE
                  AND movement_type = 'INCOME'
-                 AND category_id NOT IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+                 AND category_id NOT IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS personal_income,
 
-        -- Gasto neto personal (devoluciones y compensaciones restan gasto)
+        -- Gasto neto personal (devoluciones y compensaciones P2P restan gasto)
         ROUND(-1 * SUM(CASE
             WHEN is_pnl = TRUE
                  AND (
                      movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
-                     OR category_id IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+                     OR category_id IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
                  )
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS personal_expense,
 
-        -- Gasto fijo neto (PAREJA_COMPENSA netea Gastos Compartidos)
+        -- Gasto fijo neto (P2P_PAREJA tiene carácter semi-fijo de hogar)
         ROUND(-1 * SUM(CASE
             WHEN is_pnl = TRUE
                  AND (
-                     (movement_type IN ('EXPENSE', 'EXPENSE_REFUND') AND group_name IN ('Gastos Fijos', 'Gastos Compartidos'))
-                     OR category_id = 'PAREJA_COMPENSA'
+                     group_name = 'Gastos Fijos'
+                     OR category_id = 'P2P_PAREJA'
                  )
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS personal_fixed_expenses,
 
-        -- Gasto variable neto (Bizum y Transferencias de reembolso netean ocio/variable)
+        -- Gasto variable neto (incluye financieros y compensaciones P2P con terceros)
         ROUND(-1 * SUM(CASE
             WHEN is_pnl = TRUE
                  AND (
-                     (movement_type IN ('EXPENSE', 'EXPENSE_REFUND') AND group_name IN ('Gastos Variables', 'Gastos Financieros'))
-                     OR category_id IN ('ING_BIZUM', 'ING_TRANSFERENCIAS')
+                     group_name IN ('Gastos Variables', 'Gastos Financieros')
+                     OR category_id IN ('P2P_BIZUM_IN', 'P2P_BIZUM_OUT', 'P2P_TRANSF_IN', 'P2P_TRANSF_OUT')
                  )
                 THEN personal_amount
             ELSE 0.00
@@ -74,13 +74,13 @@ monthly_pnl AS (
         END), 2) AS household_total_cost,
 
         ROUND(-1 * SUM(CASE
-            WHEN category_id = 'FIX_HIPOTECA'
+            WHEN category_id = 'GAS_HIPOTECA'
                 THEN amount
             ELSE 0.00
         END), 2) AS mortgage_household_amount,
 
         ROUND(-1 * SUM(CASE
-            WHEN category_id = 'FIX_HIPOTECA'
+            WHEN category_id = 'GAS_HIPOTECA'
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS mortgage_personal_amount

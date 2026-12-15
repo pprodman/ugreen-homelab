@@ -48,6 +48,7 @@ enriched AS (
         group_name,
         category_name,
         subcategory_name,
+        sub_block,
         merchant,
         participant_name,
 

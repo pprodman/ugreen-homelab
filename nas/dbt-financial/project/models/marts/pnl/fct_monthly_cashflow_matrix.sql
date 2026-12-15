@@ -8,18 +8,17 @@ WITH base_tx AS (
         EXTRACT(YEAR FROM accrual_month)::INT AS year,
         EXTRACT(MONTH FROM accrual_month)::INT AS month,
         group_name,
+        sub_block,
         category_id,
         category_name,
         subcategory_name,
-        participant_name,
         is_pnl,
-        movement_type,
         amount,
         personal_amount
     FROM {{ ref('fct_transactions') }}
-    -- Incluye todo el P&L + CAPEX (filtrable en Looker Studio por is_pnl = TRUE)
+    -- Incluye todo el P&L + CAPEX + Ahorro e Inversión (filtrable en Looker Studio por is_pnl = TRUE)
     WHERE is_pnl = TRUE
-       OR group_name = 'CAPEX'
+       OR group_name IN ('CAPEX', 'Ahorro e Inversión')
 ),
 
 classified AS (
@@ -28,51 +27,36 @@ classified AS (
         year,
         month,
         group_name,
+        COALESCE(sub_block, '99. Sin Bloque') AS sub_block,
         category_id,
         is_pnl,
         amount,
         personal_amount,
 
-        -- Esquema contable estilo Estado de Flujos de Caja (Personas P2P separadas de Comercios)
-        CASE
-            WHEN group_name = 'CAPEX' THEN 6
-            WHEN category_id IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'VAR_BIZUM', 'ING_TRANSFERENCIAS')
-                 OR (category_id = 'VAR_OTROS' AND participant_name IS NOT NULL)
-                THEN 4
-            WHEN movement_type = 'INCOME' THEN 1
-            WHEN group_name = 'Gastos Fijos' THEN 2
-            WHEN group_name = 'Gastos Financieros' THEN 5
-            ELSE 3
+        CASE LEFT(COALESCE(sub_block, ''), 2)
+            WHEN '01' THEN 1
+            WHEN '02' THEN 2
+            WHEN '03' THEN 3
+            WHEN '04' THEN 4
+            WHEN '05' THEN 5
+            WHEN '06' THEN 6
+            WHEN '07' THEN 7
+            ELSE 9
         END AS section_order,
 
-        CASE
-            WHEN group_name = 'CAPEX' THEN '06. CAPEX / Obra'
-            WHEN category_id IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'VAR_BIZUM', 'ING_TRANSFERENCIAS')
-                 OR (category_id = 'VAR_OTROS' AND participant_name IS NOT NULL)
-                THEN '04. Liquidaciones y Reembolsos P2P'
-            WHEN movement_type = 'INCOME' THEN '01. Ingresos Reales'
-            WHEN group_name = 'Gastos Fijos' THEN '02. Gastos Fijos'
-            WHEN group_name = 'Gastos Financieros' THEN '05. Gastos Financieros'
-            ELSE '03. Gastos Variables'
+        CASE LEFT(COALESCE(sub_block, ''), 2)
+            WHEN '01' THEN '01. Ingresos'
+            WHEN '02' THEN '02. Gastos Fijos'
+            WHEN '03' THEN '03. Gastos Variables'
+            WHEN '04' THEN '04. Compensaciones P2P'
+            WHEN '05' THEN '05. Gastos Financieros'
+            WHEN '06' THEN '06. CAPEX / Obra'
+            WHEN '07' THEN '07. Inversión Financiera'
+            ELSE '99. Otros'
         END AS cashflow_section,
 
-        -- Etiquetas limpias para distinguir Transferencias/Bizum P2P frente a Comercios
-        CASE
-            WHEN category_id IN ('ING_BIZUM', 'VAR_BIZUM') THEN 'Bizum P2P'
-            WHEN category_id = 'ING_TRANSFERENCIAS'
-                 OR (category_id = 'VAR_OTROS' AND participant_name IS NOT NULL)
-                THEN 'Transferencias P2P'
-            WHEN category_id = 'PAREJA_COMPENSA' THEN 'Compensación Pareja'
-            ELSE COALESCE(category_name, 'Sin Categoría')
-        END AS cashflow_category,
-
-        CASE
-            WHEN category_id = 'VAR_OTROS' AND participant_name IS NOT NULL
-                THEN 'Transferencias Enviadas a Personas'
-            WHEN category_id = 'ING_TRANSFERENCIAS'
-                THEN 'Transferencias Recibidas de Personas'
-            ELSE COALESCE(subcategory_name, 'Sin Subcategoría')
-        END AS cashflow_subcategory
+        COALESCE(category_name, 'Sin Categoría') AS cashflow_category,
+        COALESCE(subcategory_name, 'Sin Subcategoría') AS cashflow_subcategory
 
     FROM base_tx
 ),
@@ -82,7 +66,6 @@ aggregated AS (
         TO_CHAR(year_month, 'YYYY-MM')
             || '|' || section_order::TEXT
             || '|' || category_id
-            || '|' || cashflow_subcategory
             || '|' || is_pnl::TEXT AS cashflow_matrix_key,
         year_month,
         TO_CHAR(year_month, 'YYYY-MM') AS year_month_label,
@@ -90,6 +73,7 @@ aggregated AS (
         month,
         section_order,
         cashflow_section,
+        sub_block,
         cashflow_category,
         cashflow_subcategory,
         group_name,
@@ -99,11 +83,11 @@ aggregated AS (
         ROUND(SUM(personal_amount), 2) AS personal_amount,
         ROUND(SUM(amount), 2) AS gross_amount
     FROM classified
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
 )
 
 SELECT
     *,
     {{ latest_month_flags('year_month') }}
 FROM aggregated
-ORDER BY year_month DESC, section_order ASC, cashflow_category ASC, cashflow_subcategory ASC
+ORDER BY year_month DESC, section_order ASC, sub_block ASC, cashflow_category ASC, cashflow_subcategory ASC

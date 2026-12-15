@@ -100,13 +100,13 @@ resolved AS (
                 WHEN a.description ~* '\m(CAJA|CAJERO)\M'
                     AND a.description !~* 'COMISI'
                     AND a.amount < 0
-                    THEN 'VAR_CAJERO'
+                    THEN 'GAS_CAJERO'
             END,
 
             -- 3. CASUÍSTICA ESPECÍFICA LLEDÓ AMORÓS
             CASE
                 WHEN a.participant_name = 'Lledó Amorós' AND a.account_ownership = 'personal'
-                    THEN 'PAREJA_COMPENSA'
+                    THEN 'P2P_PAREJA'
                 WHEN a.participant_name = 'Lledó Amorós' AND a.account_ownership = 'common' AND a.amount > 0
                     THEN 'MOV_FONDEO_COMUN'
                 WHEN a.participant_name = 'Lledó Amorós' AND a.account_ownership = 'common' AND a.amount < 0
@@ -130,15 +130,16 @@ resolved AS (
                 WHEN a.transaction_nature = 'PARTNER_CONTRIBUTION' AND a.amount < 0 THEN 'MOV_TRASPASO'
                 WHEN a.transaction_nature = 'INTERNAL_TRANSFER'    THEN 'MOV_TRASPASO'
                 WHEN a.transaction_nature = 'CARD_SETTLEMENT'      THEN 'MOV_LIQ_TARJETA'
-                WHEN a.transaction_nature = 'MORTGAGE_PAYMENT'     THEN 'FIX_HIPOTECA'
+                WHEN a.transaction_nature = 'MORTGAGE_PAYMENT'     THEN 'GAS_HIPOTECA'
                 WHEN a.transaction_nature = 'LOAN_DISBURSEMENT'    THEN 'CPX_DISPOSICION'
                 WHEN a.transaction_nature = 'SALARY'               THEN 'ING_NOMINA'
-                WHEN a.transaction_nature = 'EXPENSE_REFUND'       THEN 'VAR_DEVOLUCION'
+                WHEN a.transaction_nature = 'EXPENSE_REFUND'       THEN 'GAS_DEVOLUCION'
                 WHEN a.transaction_nature = 'REWARD'               THEN 'ING_RENDIMIENTOS'
-                WHEN a.transaction_nature = 'BIZUM' AND a.amount > 0 THEN 'ING_BIZUM'
-                WHEN a.transaction_nature = 'BIZUM' AND a.amount < 0 THEN 'VAR_BIZUM'
-                WHEN a.amount > 0                                  THEN 'ING_TRANSFERENCIAS'
-                ELSE 'VAR_OTROS'
+                WHEN a.transaction_nature = 'BIZUM' AND a.amount > 0 THEN 'P2P_BIZUM_IN'
+                WHEN a.transaction_nature = 'BIZUM' AND a.amount < 0 THEN 'P2P_BIZUM_OUT'
+                WHEN a.amount > 0                                  THEN 'P2P_TRANSF_IN'
+                WHEN a.participant_name IS NOT NULL                THEN 'P2P_TRANSF_OUT'
+                ELSE 'GAS_OTROS'
             END
         ) AS final_category_id,
 
@@ -237,10 +238,11 @@ with_category AS (
         c.group_name,
         c.category_name,
         c.subcategory_name,
+        c.sub_block,
         COALESCE(c.is_pnl, FALSE) AS category_is_pnl,
         CASE
-            WHEN r.final_category_id = 'PAREJA_COMPENSA' AND r.amount > 0 THEN 'INCOME'
-            WHEN r.final_category_id = 'PAREJA_COMPENSA' AND r.amount < 0 THEN 'EXPENSE'
+            WHEN r.final_category_id = 'P2P_PAREJA' AND r.amount > 0 THEN 'INCOME'
+            WHEN r.final_category_id = 'P2P_PAREJA' AND r.amount < 0 THEN 'EXPENSE'
             WHEN r.amount > 0 AND c.movement_type = 'EXPENSE' THEN 'EXPENSE_REFUND'
             ELSE COALESCE(c.movement_type, r.movement_type)
         END AS resolved_movement_type
@@ -280,6 +282,7 @@ final AS (
         group_name,
         category_name,
         subcategory_name,
+        sub_block,
 
         -- Beneficiario / Contacto
         final_merchant AS merchant,
@@ -373,7 +376,7 @@ final AS (
                  AND category_id_override IS NOT NULL THEN TRUE
 
             -- Compensaciones mutuas de pareja en cuenta personal
-            WHEN final_category_id = 'PAREJA_COMPENSA' THEN TRUE
+            WHEN final_category_id = 'P2P_PAREJA' THEN TRUE
 
             ELSE FALSE
         END AS is_shared,

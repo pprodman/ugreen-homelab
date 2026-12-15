@@ -20,7 +20,7 @@ tx_stats AS (
         MIN(value_date) AS first_tx_date,
         MAX(value_date) AS last_tx_date,
         MAX(loaded_at) AS last_loaded_at,
-        SUM(CASE WHEN category_id = 'VAR_OTROS' OR group_name IS NULL THEN 1 ELSE 0 END) AS unclassified_count,
+        SUM(CASE WHEN category_id = 'GAS_OTROS' OR group_name IS NULL THEN 1 ELSE 0 END) AS unclassified_count,
         SUM(CASE WHEN merchant = 'No Identificado' THEN 1 ELSE 0 END) AS unidentified_merchant_count
     FROM {{ ref('fct_transactions') }}
     GROUP BY account_id

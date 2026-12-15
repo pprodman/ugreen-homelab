@@ -8,6 +8,7 @@ WITH expense_tx AS (
         EXTRACT(YEAR FROM accrual_month)::INT AS year,
         EXTRACT(MONTH FROM accrual_month)::INT AS month,
         group_name,
+        sub_block,
         category_id,
         category_name,
         subcategory_name,
@@ -18,7 +19,7 @@ WITH expense_tx AS (
     WHERE is_pnl = TRUE
       AND (
           movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
-          OR category_id IN ('PAREJA_COMPENSA', 'ING_BIZUM', 'ING_TRANSFERENCIAS')
+          OR category_id IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
       )
 ),
 
@@ -28,6 +29,7 @@ monthly_cat AS (
         year,
         month,
         group_name,
+        sub_block,
         category_id,
         category_name,
         subcategory_name,
@@ -37,7 +39,7 @@ monthly_cat AS (
         ROUND(-1 * SUM(amount), 2) AS gross_amount,
         ROUND(-1 * AVG(personal_amount), 2) AS avg_ticket
     FROM expense_tx
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
 ),
 
 pnl AS (
@@ -55,6 +57,7 @@ with_windows AS (
         mc.year,
         mc.month,
         mc.group_name,
+        mc.sub_block,
         mc.category_id,
         mc.category_name,
         mc.subcategory_name,
