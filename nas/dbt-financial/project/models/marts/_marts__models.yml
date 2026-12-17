@@ -110,6 +110,14 @@ models:
       - name: personal_spend
         data_tests:
           - not_null
+      - name: month_label
+        description: Etiqueta ordinal del mes en español ('01-Ene' .. '12-Dic') para ordenación automática en mapas de calor estacionales.
+        data_tests:
+          - not_null
+      - name: is_last_12_closed_months
+        description: Flag TRUE para los últimos 12 meses cerrados respecto al último mes cerrado disponible.
+        data_tests:
+          - not_null
 
   - name: fct_salaries_monthly
     description: Evolución mensual de nóminas y prestaciones en mes de devengo con media móvil 12M, YTD y YoY.
@@ -173,6 +181,46 @@ models:
           - unique
           - not_null
       - name: total_project_investment
+        data_tests:
+          - not_null
+
+  - name: fct_mortgage_amortization
+    description: Cuadro completo de amortización de la hipoteca a 360 cuotas (carencia inicial de 24 meses + sistema francés a 30 años), combinando cuotas reales pagadas con proyección futura igual a la última cuota y estimación de capital pendiente según TIN configurable.
+    columns:
+      - name: installment_number
+        description: Número ordinal de la cuota (1 a 360).
+        data_tests:
+          - unique
+          - not_null
+      - name: payment_date
+        data_tests:
+          - not_null
+      - name: year_month
+        data_tests:
+          - not_null
+      - name: payment_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Pagada', 'Pendiente']
+      - name: payment_phase
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Carencia', 'Amortización']
+      - name: installment_amount
+        data_tests:
+          - not_null
+      - name: principal_amount
+        data_tests:
+          - not_null
+      - name: interest_amount
+        data_tests:
+          - not_null
+      - name: ending_principal_balance
+        data_tests:
+          - not_null
+      - name: is_latest_paid_installment
         data_tests:
           - not_null
 

@@ -27,6 +27,9 @@ vars:
   salaries_start_date: "2021-12-01"
   remunerated_accounts:
     - "TRADE_REPUBLIC"
+  mortgage_total_installments: 360
+  mortgage_grace_period_installments: 24
+  mortgage_annual_interest_rate: 0.0135
 
 models:
   dwh_financial:

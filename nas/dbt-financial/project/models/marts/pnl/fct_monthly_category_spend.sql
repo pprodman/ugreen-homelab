@@ -28,6 +28,20 @@ monthly_cat AS (
         year_month,
         year,
         month,
+        CASE month
+            WHEN 1 THEN '01-Ene'
+            WHEN 2 THEN '02-Feb'
+            WHEN 3 THEN '03-Mar'
+            WHEN 4 THEN '04-Abr'
+            WHEN 5 THEN '05-May'
+            WHEN 6 THEN '06-Jun'
+            WHEN 7 THEN '07-Jul'
+            WHEN 8 THEN '08-Ago'
+            WHEN 9 THEN '09-Sep'
+            WHEN 10 THEN '10-Oct'
+            WHEN 11 THEN '11-Nov'
+            WHEN 12 THEN '12-Dic'
+        END AS month_label,
         group_name,
         sub_block,
         category_id,
@@ -39,7 +53,7 @@ monthly_cat AS (
         ROUND(-1 * SUM(amount), 2) AS gross_amount,
         ROUND(-1 * AVG(personal_amount), 2) AS avg_ticket
     FROM expense_tx
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 ),
 
 pnl AS (
@@ -56,6 +70,7 @@ with_windows AS (
         mc.year_month,
         mc.year,
         mc.month,
+        mc.month_label,
         mc.group_name,
         mc.sub_block,
         mc.category_id,
@@ -110,6 +125,23 @@ SELECT
         (personal_spend - personal_spend_ma_12m) / NULLIF(personal_spend_ma_12m, 0),
         4
     ) AS deviation_vs_ma_12m_pct,
+    COALESCE(
+        year_month >= (
+            MAX(
+                CASE
+                    WHEN year_month < DATE_TRUNC('month', CURRENT_DATE)::DATE
+                        THEN year_month
+                END
+            ) OVER () - INTERVAL '11 months'
+        )::DATE
+        AND year_month <= MAX(
+            CASE
+                WHEN year_month < DATE_TRUNC('month', CURRENT_DATE)::DATE
+                    THEN year_month
+            END
+        ) OVER (),
+        FALSE
+    ) AS is_last_12_closed_months,
     {{ latest_month_flags('year_month') }}
 FROM with_windows
 ORDER BY year_month DESC, personal_spend DESC
