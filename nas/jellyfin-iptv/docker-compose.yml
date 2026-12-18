@@ -58,8 +58,6 @@ services:
       - TZ=${TZ}
       - PUID=${PUID}
       - PGID=${PGID}
-    ports:
-      - "8096:8096"
     volumes:
       - ${APPDATA_PATH}/jellyfin-iptv/jellyfin/config:/config
       - ${APPDATA_PATH}/jellyfin-iptv/jellyfin/cache:/cache
