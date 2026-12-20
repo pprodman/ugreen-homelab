@@ -5,6 +5,7 @@ services:
     volumes:
       - ${IMMICH_UPLOAD_LOCATION}:/usr/src/app/upload
       - ${EXTERNAL_LIBRARY}:/fotos_pablo
+      - ${APPDATA_PATH}/immich/cache:/cache
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=${TZ}
@@ -24,6 +25,8 @@ services:
       - redis
       - database
       - immich-machine-learning
+    healthcheck:
+      disable: false
     restart: unless-stopped
     deploy:
       resources:
@@ -60,6 +63,8 @@ services:
     device_cgroup_rules:
       - c 189:* rmw
     shm_size: 512mb # Esencial para evitar cuellos de botella en la iGPU
+    healthcheck:
+      disable: false
     deploy:
       resources:
         limits:
@@ -75,7 +80,12 @@ services:
 
   redis:
     container_name: immich_redis
-    image: docker.io/valkey/valkey:8-bookworm
+    image: docker.io/valkey/valkey:9-bookworm
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
     deploy:
       resources:
@@ -86,16 +96,21 @@ services:
 
   database:
     container_name: immich_postgres
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+    # Paso 1 (migración PG 14 -> PG 19): usar el tag -upgrade.
+    # Paso 2 (tras confirmar que arranca bien en PG 19): cambiar opcionalmente a :19-vectorchord1.5.0
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade
     environment:
       - TZ=${TZ}
       - POSTGRES_PASSWORD=${DB_PASSWORD} # Se hereda de la variable de Dockhand
       - POSTGRES_USER=postgres
       - POSTGRES_DB=immich
+      - POSTGRES_INITDB_ARGS=--data-checksums
       - DB_STORAGE_TYPE=SSD
     volumes:
       - ${APPDATA_PATH}/immich/postgres:/var/lib/postgresql/data
     shm_size: 512mb
+    healthcheck:
+      disable: false
     restart: unless-stopped
     deploy:
       resources:
