@@ -57,8 +57,32 @@ models:
               arguments:
                 values: ['INCOME', 'EXPENSE', 'EXPENSE_REFUND', 'TRANSFER', 'NEUTRAL']
       - name: is_pnl
+        description: TRUE si la transacción computa en el P&L operativo (ingresos reales y OPEX; excluye CAPEX, traspasos y gastos ajenos).
         data_tests:
           - not_null
+      - name: is_capex
+        description: TRUE para movimientos de inversión inmobiliaria / obra y disposiciones del préstamo de obra.
+        data_tests:
+          - not_null
+      - name: is_capex_outflow
+        description: TRUE para salidas reales de inversión CAPEX (excluye disposiciones del préstamo CPX_DISPOSICION).
+        data_tests:
+          - not_null
+      - name: is_financial_investment
+        description: TRUE para aportaciones o traspasos a inversión financiera / ahorro a largo plazo (no P&L).
+        data_tests:
+          - not_null
+      - name: cashflow_scope
+        description: Ámbito contable mutuamente excluyente optimizado para filtros en Looker Studio.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - '01. P&L Operativo'
+                  - '02. CAPEX / Vivienda'
+                  - '03. Inversión Financiera'
+                  - '04. Internos / Ajenos'
       - name: is_shared
         data_tests:
           - not_null
@@ -183,6 +207,10 @@ models:
       - name: total_project_investment
         data_tests:
           - not_null
+      - name: personal_own_funds_monthly
+        description: Fondos propios netos del mes destinados a obra (inversión personal menos disposiciones del préstamo).
+        data_tests:
+          - not_null
 
   - name: fct_mortgage_amortization
     description: Cuadro completo de amortización de la hipoteca a 360 cuotas (carencia inicial de 24 meses + sistema francés a 30 años), combinando cuotas reales pagadas con proyección futura igual a la última cuota y estimación de capital pendiente según TIN configurable.
@@ -255,6 +283,14 @@ models:
         description: Liquidez personal total (100% cuentas personales + 50% cuenta común).
         data_tests:
           - not_null
+      - name: personal_capex_own_funds
+        description: Fondos propios netos mensuales destinados a CAPEX / vivienda (puente entre ahorro P&L y liquidez).
+        data_tests:
+          - not_null
+      - name: personal_free_cash_flow
+        description: Flujo de caja libre personal mensual (personal_net_savings - personal_capex_own_funds).
+        data_tests:
+          - not_null
       - name: is_latest_month
         data_tests:
           - not_null
@@ -277,6 +313,14 @@ models:
         data_tests:
           - not_null
       - name: annual_savings_rate_pct
+        data_tests:
+          - not_null
+      - name: annual_personal_capex_own_funds
+        description: Fondos propios netos anuales destinados a CAPEX / vivienda (parte personal).
+        data_tests:
+          - not_null
+      - name: annual_personal_free_cash_flow
+        description: Flujo de caja libre personal anual (annual_net_savings - annual_personal_capex_own_funds).
         data_tests:
           - not_null
 
@@ -330,6 +374,19 @@ models:
       - name: personal_amount
         data_tests:
           - not_null
+      - name: is_capex
+        data_tests:
+          - not_null
+      - name: cashflow_scope
+        description: Ámbito contable para alternar P&L Operativo vs CAPEX e Inversión Financiera en Looker Studio.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - '01. P&L Operativo'
+                  - '02. CAPEX / Vivienda'
+                  - '03. Inversión Financiera'
       - name: is_latest_month
         data_tests:
           - not_null

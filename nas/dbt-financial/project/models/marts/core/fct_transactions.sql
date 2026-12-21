@@ -56,6 +56,10 @@ enriched AS (
         personal_amount,
         personal_share_pct,
         is_pnl,
+        is_capex,
+        is_capex_outflow,
+        is_financial_investment,
+        cashflow_scope,
         is_shared,
 
         -- Auditoría

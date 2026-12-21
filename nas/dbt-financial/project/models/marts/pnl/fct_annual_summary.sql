@@ -33,7 +33,8 @@ capex_annual AS (
     SELECT
         EXTRACT(YEAR FROM year_month)::INT AS year,
         ROUND(SUM(total_project_investment), 2) AS annual_capex_investment,
-        ROUND(SUM(personal_project_investment), 2) AS annual_personal_capex_investment
+        ROUND(SUM(personal_project_investment), 2) AS annual_personal_capex_investment,
+        ROUND(SUM(personal_own_funds_monthly), 2) AS annual_personal_capex_own_funds
     FROM {{ ref('fct_capex_summary') }}
     GROUP BY 1
 ),
@@ -74,6 +75,8 @@ combined AS (
         ROUND(COALESCE(s.annual_salary_total, 0.00) / NULLIF(s.salary_months, 0), 2) AS avg_monthly_salary,
         COALESCE(c.annual_capex_investment, 0.00) AS annual_capex_investment,
         COALESCE(c.annual_personal_capex_investment, 0.00) AS annual_personal_capex_investment,
+        COALESCE(c.annual_personal_capex_own_funds, 0.00) AS annual_personal_capex_own_funds,
+        ROUND(p.annual_net_savings - COALESCE(c.annual_personal_capex_own_funds, 0.00), 2) AS annual_personal_free_cash_flow,
         COALESCE(l.year_end_personal_liquidity, 0.00) AS year_end_personal_liquidity,
         COALESCE(l.year_end_family_liquidity, 0.00) AS year_end_family_liquidity,
 
@@ -107,6 +110,8 @@ SELECT
     avg_monthly_salary,
     annual_capex_investment,
     annual_personal_capex_investment,
+    annual_personal_capex_own_funds,
+    annual_personal_free_cash_flow,
     year_end_personal_liquidity,
     year_end_family_liquidity,
 

@@ -4,8 +4,7 @@
 
 WITH capex_tx AS (
     SELECT * FROM {{ ref('fct_transactions') }}
-    WHERE group_name = 'CAPEX'
-       OR category_id IN ('CPX_DISPOSICION', 'CPX_CONSTRUCTORA', 'CPX_TECNICOS', 'CPX_TRAMITES')
+    WHERE is_capex = TRUE
 ),
 
 monthly_capex AS (
@@ -19,13 +18,13 @@ monthly_capex AS (
 
         -- Inversión total mensual en vivienda (100% y Personal)
         ROUND(-1 * SUM(CASE
-            WHEN category_id IN ('CPX_CONSTRUCTORA', 'CPX_TECNICOS', 'CPX_TRAMITES')
+            WHEN is_capex_outflow
                 THEN amount
             ELSE 0.00
         END), 2) AS total_project_investment,
 
         ROUND(-1 * SUM(CASE
-            WHEN category_id IN ('CPX_CONSTRUCTORA', 'CPX_TECNICOS', 'CPX_TRAMITES')
+            WHEN is_capex_outflow
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS personal_project_investment,
@@ -34,12 +33,12 @@ monthly_capex AS (
         ROUND(SUM(CASE WHEN category_id = 'CPX_DISPOSICION' THEN amount ELSE 0.00 END), 2) AS loan_disbursements,
         ROUND(SUM(CASE WHEN category_id = 'CPX_DISPOSICION' THEN personal_amount ELSE 0.00 END), 2) AS personal_loan_disbursements,
 
+        -- Fondos propios netos del mes (+ dinero propio aportado a obra / - exceso temporal de disposición)
+        ROUND(-1 * SUM(personal_amount), 2) AS personal_own_funds_monthly,
+
         -- Flujo neto mensual de tesorería en obra (+ sobra disposición / - adelanto fondos propios)
-        ROUND(SUM(CASE
-            WHEN category_id IN ('CPX_DISPOSICION', 'CPX_CONSTRUCTORA', 'CPX_TECNICOS', 'CPX_TRAMITES')
-                THEN amount
-            ELSE 0.00
-        END), 2) AS net_capex_cash_flow
+        ROUND(SUM(amount), 2) AS net_capex_cash_flow,
+        ROUND(SUM(personal_amount), 2) AS personal_net_capex_cash_flow
 
     FROM capex_tx
     GROUP BY accrual_month

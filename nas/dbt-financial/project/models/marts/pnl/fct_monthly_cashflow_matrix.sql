@@ -13,12 +13,17 @@ WITH base_tx AS (
         category_name,
         subcategory_name,
         is_pnl,
+        is_capex,
+        is_capex_outflow,
+        is_financial_investment,
+        cashflow_scope,
         amount,
         personal_amount
     FROM {{ ref('fct_transactions') }}
-    -- Incluye todo el P&L + CAPEX + Ahorro e Inversión (filtrable en Looker Studio por is_pnl = TRUE)
+    -- Incluye todo el P&L + CAPEX + Inversión Financiera (filtrable en Looker Studio por cashflow_scope o is_pnl / is_capex)
     WHERE is_pnl = TRUE
-       OR group_name IN ('CAPEX', 'Ahorro e Inversión')
+       OR is_capex = TRUE
+       OR is_financial_investment = TRUE
 ),
 
 classified AS (
@@ -30,6 +35,10 @@ classified AS (
         COALESCE(sub_block, '99. Sin Bloque') AS sub_block,
         category_id,
         is_pnl,
+        is_capex,
+        is_capex_outflow,
+        is_financial_investment,
+        cashflow_scope,
         amount,
         personal_amount,
 
@@ -79,11 +88,15 @@ aggregated AS (
         group_name,
         category_id,
         is_pnl,
+        is_capex,
+        is_capex_outflow,
+        is_financial_investment,
+        cashflow_scope,
         COUNT(*) AS tx_count,
         ROUND(SUM(personal_amount), 2) AS personal_amount,
         ROUND(SUM(amount), 2) AS gross_amount
     FROM classified
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
 )
 
 SELECT

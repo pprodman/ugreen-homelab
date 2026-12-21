@@ -309,6 +309,7 @@ final AS (
             -- 4. Cuenta/tarjeta común: 50% en ingresos, gastos, devoluciones y CAPEX
             WHEN account_ownership = 'common'
                  AND (resolved_movement_type IN ('EXPENSE', 'INCOME', 'EXPENSE_REFUND')
+                      OR group_name = 'CAPEX'
                       OR final_category_id LIKE 'CPX_%'
                       OR transaction_nature = 'CARD_SETTLEMENT')
                 THEN ROUND(amount * 0.50, 2)
@@ -334,6 +335,7 @@ final AS (
             WHEN account_ownership = 'personal' THEN 1.0000
             WHEN account_ownership = 'common'
                  AND (resolved_movement_type IN ('EXPENSE', 'INCOME', 'EXPENSE_REFUND')
+                      OR group_name = 'CAPEX'
                       OR final_category_id LIKE 'CPX_%'
                       OR transaction_nature = 'CARD_SETTLEMENT')
                 THEN 0.5000
@@ -347,6 +349,7 @@ final AS (
 
             -- 2. Categorías intrínsecamente no P&L (CAPEX, Fondeos, Préstamos, Traspasos)
             WHEN category_is_pnl = FALSE THEN FALSE
+            WHEN group_name = 'CAPEX' OR final_category_id LIKE 'CPX_%' THEN FALSE
 
             -- 3. Movimientos operativos que nunca son P&L
             WHEN resolved_movement_type = 'TRANSFER' THEN FALSE
@@ -359,10 +362,32 @@ final AS (
             ELSE TRUE
         END AS is_pnl,
 
+        -- CAPEX / OBRA (vivienda y financiación de obra; excluye gastos exclusivos del socio)
+        (
+            COALESCE(adjustment_type, '') != 'PARTNER_EXPENSE'
+            AND (COALESCE(group_name, '') = 'CAPEX' OR COALESCE(final_category_id, '') LIKE 'CPX_%')
+        ) AS is_capex,
+
+        -- CAPEX SALIDAS DE INVERSIÓN (excluye disposiciones del préstamo hipotecario)
+        (
+            COALESCE(adjustment_type, '') != 'PARTNER_EXPENSE'
+            AND (COALESCE(group_name, '') = 'CAPEX' OR COALESCE(final_category_id, '') LIKE 'CPX_%')
+            AND COALESCE(final_category_id, '') != 'CPX_DISPOSICION'
+        ) AS is_capex_outflow,
+
+        -- INVERSIÓN FINANCIERA / AHORRO A LARGO PLAZO (no P&L y no CAPEX)
+        (
+            COALESCE(adjustment_type, '') != 'PARTNER_EXPENSE'
+            AND category_is_pnl = FALSE
+            AND COALESCE(group_name, '') = 'Ahorro e Inversión'
+            AND NOT (COALESCE(final_category_id, '') LIKE 'CPX_%')
+        ) AS is_financial_investment,
+
         -- GASTO COMPARTIDO (is_shared)
         CASE
             -- Si no computa en P&L, no puede ser gasto compartido operativo
             WHEN category_is_pnl = FALSE THEN FALSE
+            WHEN group_name = 'CAPEX' OR final_category_id LIKE 'CPX_%' THEN FALSE
             WHEN resolved_movement_type = 'TRANSFER' THEN FALSE
             WHEN adjustment_type = 'PARTNER_EXPENSE' THEN FALSE
 
@@ -389,6 +414,18 @@ final AS (
         loaded_at
 
     FROM with_category
+),
+
+with_scope AS (
+    SELECT
+        *,
+        CASE
+            WHEN is_pnl THEN '01. P&L Operativo'
+            WHEN is_capex THEN '02. CAPEX / Vivienda'
+            WHEN is_financial_investment THEN '03. Inversión Financiera'
+            ELSE '04. Internos / Ajenos'
+        END AS cashflow_scope
+    FROM final
 )
 
-SELECT * FROM final
+SELECT * FROM with_scope

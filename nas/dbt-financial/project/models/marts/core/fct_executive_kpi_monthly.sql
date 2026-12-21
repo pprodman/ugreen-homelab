@@ -6,6 +6,16 @@ WITH pnl AS (
     SELECT * FROM {{ ref('fct_monthly_pnl') }}
 ),
 
+capex_monthly AS (
+    SELECT
+        year_month,
+        personal_project_investment,
+        personal_loan_disbursements,
+        personal_own_funds_monthly,
+        personal_net_capex_cash_flow
+    FROM {{ ref('fct_capex_summary') }}
+),
+
 balances_monthly AS (
     SELECT
         start_of_month AS year_month,
@@ -32,6 +42,12 @@ joined AS (
         p.personal_variable_expenses,
         p.personal_net_savings,
         p.savings_rate_pct,
+
+        -- CAPEX y Puente hacia Liquidez (Flujo de Caja Libre)
+        COALESCE(c.personal_project_investment, 0.00) AS personal_capex_investment,
+        COALESCE(c.personal_loan_disbursements, 0.00) AS personal_capex_loan_disbursements,
+        COALESCE(c.personal_own_funds_monthly, 0.00) AS personal_capex_own_funds,
+        ROUND(p.personal_net_savings - COALESCE(c.personal_own_funds_monthly, 0.00), 2) AS personal_free_cash_flow,
 
         -- Regla 50 / 30 / 20 real (% sobre ingresos del mes)
         CASE
@@ -96,12 +112,45 @@ joined AS (
         END AS remunerated_liquidity_pct
 
     FROM pnl p
+    LEFT JOIN capex_monthly c
+        ON p.year_month = c.year_month
     LEFT JOIN balances_monthly b
         ON p.year_month = b.year_month
 )
 
 SELECT
     *,
+
+    -- Acumulados YTD y totales de CAPEX / Free Cash Flow (puente P&L vs Liquidez)
+    ROUND(
+        SUM(personal_capex_own_funds) OVER (
+            PARTITION BY year
+            ORDER BY year_month ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS ytd_personal_capex_own_funds,
+
+    ROUND(
+        SUM(personal_free_cash_flow) OVER (
+            PARTITION BY year
+            ORDER BY year_month ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS ytd_personal_free_cash_flow,
+
+    ROUND(
+        SUM(personal_net_savings) OVER (
+            ORDER BY year_month ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS cum_personal_net_savings,
+
+    ROUND(
+        SUM(personal_free_cash_flow) OVER (
+            ORDER BY year_month ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS cum_personal_free_cash_flow,
 
     -- Fondo de emergencia / Runway (meses cubiertos con tu patrimonio líquido personal)
     ROUND(
