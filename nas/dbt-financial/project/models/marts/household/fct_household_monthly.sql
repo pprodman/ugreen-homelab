@@ -93,21 +93,70 @@ SELECT
     personal_shared_expense,
     pablo_funding_common,
     lledo_funding_common,
+    ROUND(pablo_funding_common + lledo_funding_common, 2) AS total_common_funding,
     ROUND(pablo_funding_common - lledo_funding_common, 2) AS net_funding_diff_monthly,
     partner_compensation_net,
+
+    -- Suficiencia mensual de la cuenta común (aportaciones conjuntas vs. gasto total del hogar)
+    ROUND((pablo_funding_common + lledo_funding_common) - household_total_expense, 2) AS common_monthly_surplus_deficit,
+    CASE
+        WHEN household_total_expense > 0
+            THEN ROUND((pablo_funding_common + lledo_funding_common) / household_total_expense, 4)
+        ELSE 0.0000
+    END AS common_funding_coverage_pct,
+
+    -- Suficiencia móvil 12M y cuota mensual recomendada por titular (MA 12M / 2)
+    ROUND(
+        SUM(pablo_funding_common + lledo_funding_common) OVER (
+            ORDER BY year_month ASC
+            ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS common_funding_12m,
+
+    ROUND(
+        SUM(household_total_expense) OVER (
+            ORDER BY year_month ASC
+            ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS household_expense_12m,
+
+    ROUND(
+        SUM(pablo_funding_common + lledo_funding_common) OVER (
+            ORDER BY year_month ASC
+            ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+        )
+        / NULLIF(
+            SUM(household_total_expense) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ),
+            0
+        ),
+        4
+    ) AS common_funding_coverage_12m_pct,
 
     -- Acumulados históricos de fondeo a la cuenta común
     ROUND(SUM(pablo_funding_common) OVER (ORDER BY year_month ASC), 2) AS cum_pablo_funding,
     ROUND(SUM(lledo_funding_common) OVER (ORDER BY year_month ASC), 2) AS cum_lledo_funding,
     ROUND(SUM(pablo_funding_common - lledo_funding_common) OVER (ORDER BY year_month ASC), 2) AS cum_funding_diff,
 
-    -- Media móvil 12M del coste total del hogar
+    -- Media móvil 12M del coste total del hogar y cuota recomendada por titular
     ROUND(
         AVG(household_total_expense) OVER (
             ORDER BY year_month ASC
             ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
         ), 2
     ) AS household_expense_ma_12m,
+
+    ROUND(
+        (
+            AVG(household_total_expense) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            )
+        ) / 2.0,
+        2
+    ) AS recommended_monthly_quota_per_partner,
 
     -- Flags para KPIs de último mes en Looker Studio
     {{ latest_month_flags('year_month') }}

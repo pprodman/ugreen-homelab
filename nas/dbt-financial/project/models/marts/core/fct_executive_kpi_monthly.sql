@@ -37,11 +37,29 @@ joined AS (
 
         -- P&L Personal
         p.personal_income,
+        p.personal_recurring_income,
+        p.personal_capital_income,
+        p.personal_extraordinary_income,
         p.personal_expense,
         p.personal_fixed_expenses,
         p.personal_variable_expenses,
+        p.personal_structural_fixed_expenses,
+        p.personal_essential_fixed_expenses,
+        p.personal_recurring_variable_expenses,
+        p.personal_discretionary_expenses,
+        p.personal_shared_expenses,
+        p.personal_individual_expenses,
+        CASE
+            WHEN p.personal_expense > 0
+                THEN ROUND(p.personal_shared_expenses / p.personal_expense, 4)
+            ELSE 0.0000
+        END AS shared_expense_pct,
+        p.personal_non_mortgage_expense,
         p.personal_net_savings,
         p.savings_rate_pct,
+        p.structural_savings_rate_pct,
+        p.financial_rigidity_pct,
+        p.discretionary_spend_pct,
 
         -- CAPEX y Puente hacia Liquidez (Flujo de Caja Libre)
         COALESCE(c.personal_project_investment, 0.00) AS personal_capex_investment,
@@ -73,9 +91,12 @@ joined AS (
         -- Hogar
         p.household_total_cost,
 
-        -- Tendencias y acumulados YTD
+        -- Tendencias y acumulados YTD / PYTD / Run-Rate
         p.personal_expense_ma_12m,
         p.personal_income_ma_12m,
+        p.personal_recurring_income_ma_12m,
+        p.personal_non_mortgage_expense_ma_12m,
+        p.personal_essential_expenses_ma_12m,
         ROUND(
             AVG(p.personal_fixed_expenses) OVER (
                 ORDER BY p.year_month ASC
@@ -83,7 +104,10 @@ joined AS (
             ), 2
         ) AS personal_fixed_expense_ma_12m,
 
+        p.ytd_months_with_data,
         p.ytd_personal_income,
+        p.ytd_personal_recurring_income,
+        p.ytd_personal_capital_income,
         p.ytd_personal_expense,
         p.ytd_personal_net_savings,
         CASE
@@ -91,6 +115,22 @@ joined AS (
                 THEN ROUND(p.ytd_personal_net_savings / p.ytd_personal_income, 4)
             ELSE 0.0000
         END AS ytd_savings_rate_pct,
+        CASE
+            WHEN p.ytd_personal_recurring_income > 0
+                THEN ROUND((p.ytd_personal_recurring_income - p.ytd_personal_expense) / p.ytd_personal_recurring_income, 4)
+            ELSE 0.0000
+        END AS ytd_structural_savings_rate_pct,
+
+        p.pytd_personal_income,
+        p.pytd_personal_expense,
+        p.pytd_personal_net_savings,
+        p.ytd_income_yoy_pct,
+        p.ytd_expense_yoy_pct,
+        p.ytd_savings_yoy_pct,
+
+        p.run_rate_annual_income,
+        p.run_rate_annual_expense,
+        p.run_rate_annual_savings,
 
         -- Variaciones MoM y YoY
         p.personal_income_mom_pct,
@@ -152,6 +192,32 @@ SELECT
         ), 2
     ) AS cum_personal_free_cash_flow,
 
+    -- Ingresos pasivos acumulados 12M y yield implícito sobre liquidez remunerada
+    ROUND(
+        SUM(personal_capital_income) OVER (
+            ORDER BY year_month ASC
+            ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+        ), 2
+    ) AS personal_capital_income_12m,
+
+    COALESCE(
+        ROUND(
+            SUM(personal_capital_income) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            )
+            / NULLIF(
+                AVG(NULLIF(remunerated_liquidity, 0.00)) OVER (
+                    ORDER BY year_month ASC
+                    ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+                ),
+                0
+            ),
+            4
+        ),
+        0.0000
+    ) AS implied_remunerated_yield_pct,
+
     -- Fondo de emergencia / Runway (meses cubiertos con tu patrimonio líquido personal)
     ROUND(
         personal_liquid_net_worth / NULLIF(personal_expense_ma_12m, 0),
@@ -162,6 +228,11 @@ SELECT
         personal_liquid_net_worth / NULLIF(personal_fixed_expense_ma_12m, 0),
         1
     ) AS fixed_expense_runway_months,
+
+    ROUND(
+        personal_liquid_net_worth / NULLIF(personal_essential_expenses_ma_12m, 0),
+        1
+    ) AS essential_runway_months,
 
     -- Flags para Scorecards de último mes en Looker Studio
     {{ latest_month_flags('year_month') }}

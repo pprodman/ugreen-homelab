@@ -108,6 +108,30 @@ models:
       - name: personal_net_savings
         data_tests:
           - not_null
+      - name: personal_recurring_income
+        description: Ingresos laborales recurrentes (sub_block 01A).
+        data_tests:
+          - not_null
+      - name: personal_capital_income
+        description: Ingresos pasivos / capital y rendimientos (sub_block 01B).
+        data_tests:
+          - not_null
+      - name: personal_non_mortgage_expense
+        description: Gasto neto personal excluyendo cuota hipotecaria (control de lifestyle creep).
+        data_tests:
+          - not_null
+      - name: structural_savings_rate_pct
+        description: Tasa de ahorro estructural calculada solo sobre ingresos laborales recurrentes 01A.
+        data_tests:
+          - not_null
+      - name: financial_rigidity_pct
+        description: Índice de rigidez financiera ((02A + 02B) / 01A).
+        data_tests:
+          - not_null
+      - name: discretionary_spend_pct
+        description: Porcentaje de gasto discrecional recortable (03B / personal_expense).
+        data_tests:
+          - not_null
       - name: is_latest_month
         description: TRUE únicamente en el último mes cargado en la tabla (para KPIs en Looker Studio).
         data_tests:
@@ -162,6 +186,22 @@ models:
           - unique
           - not_null
       - name: household_total_expense
+        data_tests:
+          - not_null
+      - name: total_common_funding
+        description: Suma de aportaciones mensuales de Pablo y Lledó a la cuenta común.
+        data_tests:
+          - not_null
+      - name: common_monthly_surplus_deficit
+        description: Superávit o déficit mensual de la cuenta común (aportaciones conjuntas menos gasto total del hogar).
+        data_tests:
+          - not_null
+      - name: common_funding_coverage_pct
+        description: Ratio de cobertura mensual de la cuenta común (total_common_funding / household_total_expense).
+        data_tests:
+          - not_null
+      - name: recommended_monthly_quota_per_partner
+        description: Cuota mensual sostenible recomendada por titular según media móvil 12M del coste del hogar (MA 12M / 2).
         data_tests:
           - not_null
 
@@ -264,11 +304,25 @@ models:
           - not_null
 
   - name: fct_account_freshness
-    description: Estado de frescura, conteo de movimientos e incidencias pendientes por cuenta activa.
+    description: Estado de frescura, cobertura de clasificación, ajustes manuales y reconciliación bancaria por cuenta activa.
     columns:
       - name: account_id
         data_tests:
           - unique
+          - not_null
+      - name: freshness_status
+        description: Semáforo operativo de frescura del dato (OK, WARN, STALE, INFO_INACTIVE, NO_DATA).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['OK', 'WARN', 'STALE', 'INFO_INACTIVE', 'NO_DATA']
+      - name: classification_coverage_pct
+        description: Porcentaje de transacciones sin incidencias de categoría o comercio en la cuenta.
+        data_tests:
+          - not_null
+      - name: manual_adjustment_count
+        data_tests:
           - not_null
 
   - name: fct_executive_kpi_monthly
@@ -289,6 +343,22 @@ models:
           - not_null
       - name: personal_free_cash_flow
         description: Flujo de caja libre personal mensual (personal_net_savings - personal_capex_own_funds).
+        data_tests:
+          - not_null
+      - name: structural_savings_rate_pct
+        description: Tasa de ahorro estructural del mes basada únicamente en ingresos laborales recurrentes (01A).
+        data_tests:
+          - not_null
+      - name: financial_rigidity_pct
+        description: Porcentaje del ingreso laboral recurrente (01A) comprometido en gastos estructurales y esenciales (02A + 02B).
+        data_tests:
+          - not_null
+      - name: discretionary_spend_pct
+        description: Porcentaje del gasto operativo total correspondiente a partidas discrecionales (03B).
+        data_tests:
+          - not_null
+      - name: implied_remunerated_yield_pct
+        description: Rentabilidad anualizada implícita de los ingresos pasivos 12M (01B) sobre la liquidez remunerada media.
         data_tests:
           - not_null
       - name: is_latest_month
@@ -321,6 +391,18 @@ models:
           - not_null
       - name: annual_personal_free_cash_flow
         description: Flujo de caja libre personal anual (annual_net_savings - annual_personal_capex_own_funds).
+        data_tests:
+          - not_null
+      - name: annual_structural_savings_rate_pct
+        description: Tasa de ahorro estructural anual ((01A - OPEX) / 01A).
+        data_tests:
+          - not_null
+      - name: annual_financial_rigidity_pct
+        description: Índice de rigidez financiera anual ((02A + 02B) / 01A).
+        data_tests:
+          - not_null
+      - name: annual_discretionary_spend_pct
+        description: Peso anual del gasto discrecional (03B / OPEX).
         data_tests:
           - not_null
 
@@ -393,3 +475,33 @@ models:
       - name: is_latest_closed_month
         data_tests:
           - not_null
+
+  - name: fct_p2p_summary
+    description: Balance neto de compensaciones P2P (Bizum y transferencias) por contacto y sub-bloque (04A Pareja y 04B Terceros) en histórico, últimos 12M y YTD.
+    columns:
+      - name: p2p_contact_key
+        description: Clave única compuesta (contact_name|sub_block).
+        data_tests:
+          - unique
+          - not_null
+      - name: contact_name
+        data_tests:
+          - not_null
+      - name: sub_block
+        data_tests:
+          - not_null
+      - name: is_partner
+        data_tests:
+          - not_null
+      - name: net_p2p_all
+        data_tests:
+          - not_null
+      - name: net_p2p_12m
+        data_tests:
+          - not_null
+      - name: p2p_status_12m
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Equilibrado (±20€)', 'Saldo a Favor (+)', 'Gasto Neto (-)']

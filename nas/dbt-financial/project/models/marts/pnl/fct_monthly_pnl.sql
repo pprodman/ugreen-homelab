@@ -24,6 +24,34 @@ monthly_pnl AS (
             ELSE 0.00
         END), 2) AS personal_income,
 
+        -- Desglose de ingresos por calidad (01A Laborales / 01B Capital / 01C Extraordinarios)
+        ROUND(SUM(CASE
+            WHEN is_pnl = TRUE
+                 AND movement_type = 'INCOME'
+                 AND category_id NOT IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
+                 AND LEFT(COALESCE(sub_block, ''), 3) = '01A'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_recurring_income,
+
+        ROUND(SUM(CASE
+            WHEN is_pnl = TRUE
+                 AND movement_type = 'INCOME'
+                 AND category_id NOT IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
+                 AND LEFT(COALESCE(sub_block, ''), 3) = '01B'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_capital_income,
+
+        ROUND(SUM(CASE
+            WHEN is_pnl = TRUE
+                 AND movement_type = 'INCOME'
+                 AND category_id NOT IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
+                 AND LEFT(COALESCE(sub_block, ''), 3) = '01C'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_extraordinary_income,
+
         -- Gasto neto personal (devoluciones y compensaciones P2P restan gasto)
         ROUND(-1 * SUM(CASE
             WHEN is_pnl = TRUE
@@ -56,6 +84,54 @@ monthly_pnl AS (
                 THEN personal_amount
             ELSE 0.00
         END), 2) AS personal_variable_expenses,
+
+        -- Desglose de gasto OPEX por rigidez (sub_block 02A, 02B, 03A, 03B)
+        ROUND(-1 * SUM(CASE
+            WHEN is_pnl = TRUE AND LEFT(COALESCE(sub_block, ''), 3) = '02A'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_structural_fixed_expenses,
+
+        ROUND(-1 * SUM(CASE
+            WHEN is_pnl = TRUE AND LEFT(COALESCE(sub_block, ''), 3) = '02B'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_essential_fixed_expenses,
+
+        ROUND(-1 * SUM(CASE
+            WHEN is_pnl = TRUE AND LEFT(COALESCE(sub_block, ''), 3) = '03A'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_recurring_variable_expenses,
+
+        ROUND(-1 * SUM(CASE
+            WHEN is_pnl = TRUE AND LEFT(COALESCE(sub_block, ''), 3) = '03B'
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_discretionary_expenses,
+
+        -- Carga personal compartida vs. individual (sobre gasto neto personal)
+        ROUND(-1 * SUM(CASE
+            WHEN is_pnl = TRUE
+                 AND is_shared = TRUE
+                 AND (
+                     movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
+                     OR category_id IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
+                 )
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_shared_expenses,
+
+        ROUND(-1 * SUM(CASE
+            WHEN is_pnl = TRUE
+                 AND is_shared = FALSE
+                 AND (
+                     movement_type IN ('EXPENSE', 'EXPENSE_REFUND')
+                     OR category_id IN ('P2P_PAREJA', 'P2P_BIZUM_IN', 'P2P_TRANSF_IN')
+                 )
+                THEN personal_amount
+            ELSE 0.00
+        END), 2) AS personal_individual_expenses,
 
         -- Ahorro neto conserva su signo real (+ superávit / - déficit)
         ROUND(SUM(CASE
@@ -93,12 +169,36 @@ with_ratios_and_lags AS (
     SELECT
         *,
 
+        -- Gasto de vida excluyendo hipoteca (palanca real de control de lifestyle creep)
+        ROUND(personal_expense - mortgage_personal_amount, 2) AS personal_non_mortgage_expense,
+
         -- Tasa de ahorro real (escala decimal: 0.2540 -> 25,40% en Looker Studio)
         CASE
             WHEN personal_income > 0
                 THEN ROUND(personal_net_savings / personal_income, 4)
             ELSE 0.0000
         END AS savings_rate_pct,
+
+        -- Tasa de ahorro estructural (solo ingresos laborales 01A frente a OPEX total)
+        CASE
+            WHEN personal_recurring_income > 0
+                THEN ROUND((personal_recurring_income - personal_expense) / personal_recurring_income, 4)
+            ELSE 0.0000
+        END AS structural_savings_rate_pct,
+
+        -- Índice de rigidez financiera ((02A + 02B) / 01A)
+        CASE
+            WHEN personal_recurring_income > 0
+                THEN ROUND((personal_structural_fixed_expenses + personal_essential_fixed_expenses) / personal_recurring_income, 4)
+            ELSE 0.0000
+        END AS financial_rigidity_pct,
+
+        -- Ratio de discrecionalidad (03B / OPEX total)
+        CASE
+            WHEN personal_expense > 0
+                THEN ROUND(personal_discretionary_expenses / personal_expense, 4)
+            ELSE 0.0000
+        END AS discretionary_spend_pct,
 
         -- Medias móviles 12M
         ROUND(
@@ -115,7 +215,34 @@ with_ratios_and_lags AS (
             ), 2
         ) AS personal_income_ma_12m,
 
+        ROUND(
+            AVG(personal_recurring_income) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_recurring_income_ma_12m,
+
+        ROUND(
+            AVG(personal_expense - mortgage_personal_amount) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_non_mortgage_expense_ma_12m,
+
+        ROUND(
+            AVG(personal_structural_fixed_expenses + personal_essential_fixed_expenses) OVER (
+                ORDER BY year_month ASC
+                ROWS BETWEEN 11 PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS personal_essential_expenses_ma_12m,
+
         -- Acumulados anuales (YTD)
+        COUNT(*) OVER (
+            PARTITION BY year
+            ORDER BY year_month ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        )::INT AS ytd_months_with_data,
+
         ROUND(
             SUM(personal_income) OVER (
                 PARTITION BY year
@@ -123,6 +250,22 @@ with_ratios_and_lags AS (
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
             ), 2
         ) AS ytd_personal_income,
+
+        ROUND(
+            SUM(personal_recurring_income) OVER (
+                PARTITION BY year
+                ORDER BY year_month ASC
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS ytd_personal_recurring_income,
+
+        ROUND(
+            SUM(personal_capital_income) OVER (
+                PARTITION BY year
+                ORDER BY year_month ASC
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS ytd_personal_capital_income,
 
         ROUND(
             SUM(personal_expense) OVER (
@@ -151,6 +294,18 @@ with_ratios_and_lags AS (
         LAG(personal_expense, 12) OVER (ORDER BY year_month ASC) AS yoy_prev_personal_expense
 
     FROM monthly_pnl
+),
+
+with_pytd AS (
+    SELECT
+        cur.*,
+        prev.ytd_personal_income AS pytd_personal_income,
+        prev.ytd_personal_expense AS pytd_personal_expense,
+        prev.ytd_personal_net_savings AS pytd_personal_net_savings
+    FROM with_ratios_and_lags cur
+    LEFT JOIN with_ratios_and_lags prev
+        ON prev.year = cur.year - 1
+       AND prev.month = cur.month
 )
 
 SELECT
@@ -158,19 +313,63 @@ SELECT
     year,
     month,
     personal_income,
+    personal_recurring_income,
+    personal_capital_income,
+    personal_extraordinary_income,
     personal_expense,
     personal_fixed_expenses,
     personal_variable_expenses,
+    personal_structural_fixed_expenses,
+    personal_essential_fixed_expenses,
+    personal_recurring_variable_expenses,
+    personal_discretionary_expenses,
+    personal_shared_expenses,
+    personal_individual_expenses,
+    personal_non_mortgage_expense,
     personal_net_savings,
     savings_rate_pct,
+    structural_savings_rate_pct,
+    financial_rigidity_pct,
+    discretionary_spend_pct,
     household_total_cost,
     mortgage_household_amount,
     mortgage_personal_amount,
     personal_expense_ma_12m,
     personal_income_ma_12m,
+    personal_recurring_income_ma_12m,
+    personal_non_mortgage_expense_ma_12m,
+    personal_essential_expenses_ma_12m,
+    ytd_months_with_data,
     ytd_personal_income,
+    ytd_personal_recurring_income,
+    ytd_personal_capital_income,
     ytd_personal_expense,
     ytd_personal_net_savings,
+    pytd_personal_income,
+    pytd_personal_expense,
+    pytd_personal_net_savings,
+
+    -- Variaciones YTD vs. PYTD (mismos meses del año anterior)
+    ROUND(
+        (ytd_personal_income - pytd_personal_income) / NULLIF(pytd_personal_income, 0),
+        4
+    ) AS ytd_income_yoy_pct,
+
+    ROUND(
+        (ytd_personal_expense - pytd_personal_expense) / NULLIF(pytd_personal_expense, 0),
+        4
+    ) AS ytd_expense_yoy_pct,
+
+    ROUND(
+        (ytd_personal_net_savings - pytd_personal_net_savings) / NULLIF(ABS(pytd_personal_net_savings), 0),
+        4
+    ) AS ytd_savings_yoy_pct,
+
+    -- Run-Rate (proyección de cierre anual al ritmo YTD actual)
+    ROUND((ytd_personal_income / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_income,
+    ROUND((ytd_personal_expense / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_expense,
+    ROUND((ytd_personal_net_savings / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_savings,
+
     prev_personal_income,
     prev_personal_expense,
     prev_personal_net_savings,
@@ -207,5 +406,5 @@ SELECT
     -- Flags para KPIs de último mes en Looker Studio
     {{ latest_month_flags('year_month') }}
 
-FROM with_ratios_and_lags
+FROM with_pytd
 ORDER BY year_month DESC
