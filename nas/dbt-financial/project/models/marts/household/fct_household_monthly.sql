@@ -79,7 +79,7 @@ monthly_household AS (
     FROM tx
     GROUP BY accrual_month
     HAVING SUM(CASE WHEN is_shared = TRUE OR category_id IN ('MOV_FONDEO_COMUN', 'P2P_PAREJA') THEN 1 ELSE 0 END) > 0
-)
+),
 
 with_windows AS (
     SELECT
