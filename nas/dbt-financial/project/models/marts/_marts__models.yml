@@ -168,13 +168,23 @@ models:
           - not_null
 
   - name: fct_salaries_monthly
-    description: Evolución mensual de nóminas y prestaciones en mes de devengo con media móvil 12M, YTD y YoY.
+    description: Evolución mensual de nóminas y prestaciones en mes de devengo con media móvil 12M, YTD vs PYTD, Run-Rate y valores brutos de comparación M-1 / M-12.
     columns:
       - name: fecha
         data_tests:
           - unique
           - not_null
       - name: importe_total
+        data_tests:
+          - not_null
+      - name: media_movil_12m
+        data_tests:
+          - not_null
+      - name: ytd_importe_total
+        data_tests:
+          - not_null
+      - name: run_rate_annual_salary
+        description: Proyección salarial anual al ritmo YTD actual ((ytd_importe_total / ytd_months_with_data) * 12).
         data_tests:
           - not_null
 
@@ -202,6 +212,14 @@ models:
           - not_null
       - name: recommended_monthly_quota_per_partner
         description: Cuota mensual sostenible recomendada por titular según media móvil 12M del coste del hogar (MA 12M / 2).
+        data_tests:
+          - not_null
+      - name: ytd_household_total_expense
+        description: Coste total acumulado del hogar en el año en curso (YTD).
+        data_tests:
+          - not_null
+      - name: ytd_total_common_funding
+        description: Aportaciones conjuntas acumuladas a la cuenta común en el año en curso (YTD).
         data_tests:
           - not_null
 

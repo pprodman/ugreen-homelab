@@ -58,6 +58,11 @@ base_salaries AS (
 with_windows AS (
     SELECT
         *,
+        COUNT(*) OVER (
+            PARTITION BY year
+            ORDER BY fecha ASC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        )::INT AS ytd_months_with_data,
         ROUND(
             AVG(importe_total) OVER (
                 ORDER BY fecha ASC
@@ -65,14 +70,50 @@ with_windows AS (
             ), 2
         ) AS media_movil_12m,
         ROUND(
+            SUM(importe_nomina) OVER (
+                PARTITION BY year
+                ORDER BY fecha ASC
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS ytd_importe_nomina,
+        ROUND(
+            SUM(importe_prestacion) OVER (
+                PARTITION BY year
+                ORDER BY fecha ASC
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ), 2
+        ) AS ytd_importe_prestacion,
+        ROUND(
             SUM(importe_total) OVER (
                 PARTITION BY year
                 ORDER BY fecha ASC
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
             ), 2
         ) AS ytd_importe_total,
-        LAG(importe_total, 12) OVER (ORDER BY fecha ASC) AS prev_year_importe_total
+        LAG(importe_total, 1) OVER (ORDER BY fecha ASC) AS prev_importe_total
     FROM base_salaries
+),
+
+with_comparisons AS (
+    SELECT
+        cur.*,
+        LAG(cur.media_movil_12m, 1) OVER (ORDER BY cur.fecha ASC) AS prev_media_movil_12m,
+        prev_m.importe_total AS prev_year_importe_total,
+        prev_m.media_movil_12m AS yoy_prev_media_movil_12m,
+        prev_m.ytd_importe_total AS pytd_importe_total,
+        prev_yr.annual_salary_total AS prev_full_year_salary
+    FROM with_windows cur
+    LEFT JOIN with_windows prev_m
+        ON prev_m.year = cur.year - 1
+       AND prev_m.month = cur.month
+    LEFT JOIN (
+        SELECT
+            year,
+            ROUND(SUM(importe_total), 2) AS annual_salary_total
+        FROM base_salaries
+        GROUP BY year
+    ) prev_yr
+        ON prev_yr.year = cur.year - 1
 )
 
 SELECT
@@ -84,12 +125,30 @@ SELECT
     importe_nomina,
     importe_prestacion,
     importe_total,
+    prev_importe_total,
+    prev_year_importe_total,
     media_movil_12m,
+    prev_media_movil_12m,
+    yoy_prev_media_movil_12m,
+    ytd_months_with_data,
+    ytd_importe_nomina,
+    ytd_importe_prestacion,
     ytd_importe_total,
+    pytd_importe_total,
+    ROUND((ytd_importe_total / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_salary,
+    prev_full_year_salary,
+    ROUND(
+        (importe_total - prev_importe_total) / NULLIF(prev_importe_total, 0),
+        4
+    ) AS mom_pct,
     ROUND(
         (importe_total - prev_year_importe_total) / NULLIF(prev_year_importe_total, 0),
         4
     ) AS yoy_pct,
+    ROUND(
+        (ytd_importe_total - pytd_importe_total) / NULLIF(pytd_importe_total, 0),
+        4
+    ) AS ytd_yoy_pct,
     {{ latest_month_flags('fecha') }}
-FROM with_windows
+FROM with_comparisons
 ORDER BY fecha DESC
