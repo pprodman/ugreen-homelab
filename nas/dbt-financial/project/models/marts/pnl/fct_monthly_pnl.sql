@@ -299,13 +299,32 @@ with_ratios_and_lags AS (
 with_pytd AS (
     SELECT
         cur.*,
+        prev.personal_income AS yoy_exact_prev_personal_income,
+        prev.personal_expense AS yoy_exact_prev_personal_expense,
+        prev.personal_net_savings AS yoy_prev_personal_net_savings,
+        prev.savings_rate_pct AS yoy_prev_savings_rate_pct,
+        prev.ytd_months_with_data AS pytd_months_with_data,
         prev.ytd_personal_income AS pytd_personal_income,
+        prev.ytd_personal_recurring_income AS pytd_personal_recurring_income,
         prev.ytd_personal_expense AS pytd_personal_expense,
-        prev.ytd_personal_net_savings AS pytd_personal_net_savings
+        prev.ytd_personal_net_savings AS pytd_personal_net_savings,
+        prev_yr.annual_income AS prev_full_year_income,
+        prev_yr.annual_expense AS prev_full_year_expense,
+        prev_yr.annual_net_savings AS prev_full_year_savings
     FROM with_ratios_and_lags cur
     LEFT JOIN with_ratios_and_lags prev
         ON prev.year = cur.year - 1
        AND prev.month = cur.month
+    LEFT JOIN (
+        SELECT
+            year,
+            ROUND(SUM(personal_income), 2) AS annual_income,
+            ROUND(SUM(personal_expense), 2) AS annual_expense,
+            ROUND(SUM(personal_net_savings), 2) AS annual_net_savings
+        FROM monthly_pnl
+        GROUP BY year
+    ) prev_yr
+        ON prev_yr.year = cur.year - 1
 )
 
 SELECT
@@ -346,6 +365,7 @@ SELECT
     ytd_personal_expense,
     ytd_personal_net_savings,
     pytd_personal_income,
+    pytd_personal_recurring_income,
     pytd_personal_expense,
     pytd_personal_net_savings,
 
@@ -365,16 +385,27 @@ SELECT
         4
     ) AS ytd_savings_yoy_pct,
 
-    -- Run-Rate (proyección de cierre anual al ritmo YTD actual)
+    -- Run-Rate actual y comparativos (mismo mes año anterior + cierre real año anterior)
     ROUND((ytd_personal_income / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_income,
     ROUND((ytd_personal_expense / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_expense,
     ROUND((ytd_personal_net_savings / NULLIF(ytd_months_with_data, 0)) * 12.0, 2) AS run_rate_annual_savings,
+    ROUND((pytd_personal_income / NULLIF(pytd_months_with_data, 0)) * 12.0, 2) AS pytd_run_rate_annual_income,
+    ROUND((pytd_personal_expense / NULLIF(pytd_months_with_data, 0)) * 12.0, 2) AS pytd_run_rate_annual_expense,
+    ROUND((pytd_personal_net_savings / NULLIF(pytd_months_with_data, 0)) * 12.0, 2) AS pytd_run_rate_annual_savings,
+    prev_full_year_income,
+    prev_full_year_expense,
+    prev_full_year_savings,
 
+    -- Valores brutos de comparación M-1 y M-12 (para "Comparar vs. métrica" en Scorecards de Looker Studio)
     prev_personal_income,
     prev_personal_expense,
     prev_personal_net_savings,
     LAG(savings_rate_pct, 1) OVER (ORDER BY year_month ASC) AS prev_savings_rate_pct,
     prev_household_total_cost,
+    yoy_exact_prev_personal_income AS yoy_prev_personal_income,
+    yoy_exact_prev_personal_expense AS yoy_prev_personal_expense,
+    yoy_prev_personal_net_savings,
+    yoy_prev_savings_rate_pct,
 
     -- Variaciones porcentuales intermensuales (MoM)
     ROUND(

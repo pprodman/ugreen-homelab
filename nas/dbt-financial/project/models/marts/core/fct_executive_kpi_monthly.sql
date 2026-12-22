@@ -122,8 +122,19 @@ joined AS (
         END AS ytd_structural_savings_rate_pct,
 
         p.pytd_personal_income,
+        p.pytd_personal_recurring_income,
         p.pytd_personal_expense,
         p.pytd_personal_net_savings,
+        CASE
+            WHEN p.pytd_personal_income > 0
+                THEN ROUND(p.pytd_personal_net_savings / p.pytd_personal_income, 4)
+            ELSE 0.0000
+        END AS pytd_savings_rate_pct,
+        CASE
+            WHEN p.pytd_personal_recurring_income > 0
+                THEN ROUND((p.pytd_personal_recurring_income - p.pytd_personal_expense) / p.pytd_personal_recurring_income, 4)
+            ELSE 0.0000
+        END AS pytd_structural_savings_rate_pct,
         p.ytd_income_yoy_pct,
         p.ytd_expense_yoy_pct,
         p.ytd_savings_yoy_pct,
@@ -131,6 +142,22 @@ joined AS (
         p.run_rate_annual_income,
         p.run_rate_annual_expense,
         p.run_rate_annual_savings,
+        p.pytd_run_rate_annual_income,
+        p.pytd_run_rate_annual_expense,
+        p.pytd_run_rate_annual_savings,
+        p.prev_full_year_income,
+        p.prev_full_year_expense,
+        p.prev_full_year_savings,
+
+        -- Valores brutos de comparación M-1 y M-12 (para "Comparar con métrica" en Scorecards)
+        p.prev_personal_income,
+        p.prev_personal_expense,
+        p.prev_personal_net_savings,
+        p.prev_savings_rate_pct,
+        p.yoy_prev_personal_income,
+        p.yoy_prev_personal_expense,
+        p.yoy_prev_personal_net_savings,
+        p.yoy_prev_savings_rate_pct,
 
         -- Variaciones MoM y YoY
         p.personal_income_mom_pct,
@@ -143,6 +170,7 @@ joined AS (
         COALESCE(b.common_accounts_balance, 0.00) AS common_accounts_balance,
         COALESCE(b.total_family_liquidity, 0.00) AS total_family_liquidity,
         COALESCE(b.personal_liquid_net_worth, 0.00) AS personal_liquid_net_worth,
+        COALESCE(b_prev_yr.personal_liquid_net_worth, 0.00) AS yoy_prev_personal_liquid_net_worth,
         COALESCE(b.remunerated_liquidity, 0.00) AS remunerated_liquidity,
         COALESCE(b.idle_liquidity, 0.00) AS idle_liquidity,
         CASE
@@ -156,10 +184,15 @@ joined AS (
         ON p.year_month = c.year_month
     LEFT JOIN balances_monthly b
         ON p.year_month = b.year_month
+    LEFT JOIN balances_monthly b_prev_yr
+        ON b_prev_yr.year_month = (p.year_month - INTERVAL '1 year')::DATE
 )
 
 SELECT
     *,
+
+    -- Liquidez del mes anterior (para "Comparar con métrica" M-1 en Scorecard)
+    LAG(personal_liquid_net_worth, 1) OVER (ORDER BY year_month ASC) AS prev_personal_liquid_net_worth,
 
     -- Acumulados YTD y totales de CAPEX / Free Cash Flow (puente P&L vs Liquidez)
     ROUND(
